@@ -7,7 +7,7 @@ library(phiperio)
 
 # create PHIP data object from input data with reproducible seed
 withr::with_preserve_seed({
-  ps <- phip_convert(
+  ps <- convert_standard(
     data_long_path    = "data/phiper_validated_babies_full.parquet",
     sample_id         = "sampleID",
     peptide_id        = "peptideID",
@@ -27,7 +27,7 @@ withr::with_preserve_seed({
 ## does everything, calculate the coefs and absolute richness by group/time and
 ## combined groups and carries the columns important for later plotting
 ranks <- c("peptide_id", "species", "genus", "order")
-alpha_df <- compute_alpha_diversity(
+alpha_df <- compute_alpha(
   ps,
   group_col   = c("big_group", "timepoint_recoded"),
   group_interaction = TRUE,
@@ -249,8 +249,8 @@ ggsave("results/other_plots/panel1d_richness_final.svg",
 ################################################################################
 ################################ STABPLOT ######################################
 ################################################################################
-source("099-old_phiper_utils.R") # i used old functions which were not in the
-# phiper package anymore
+# compute_repertoire_stability() and .bootstrap_gam_one() are no longer in the
+# phiper package; they live in R/25-utils.R, already sourced at the top of this file.
 
 set.seed(14082025)
 
@@ -599,3 +599,37 @@ fit <- lmer(
 em <- emmeans(fit, ~ phip_interaction)
 x <- pairs(em, adjust = "BH")  # or "bonferroni", "fdr", etc.
 write.xlsx(x, "results/alpha_mixed_model.xlsx")
+
+################################################################################
+######################## MEAN / SD OF ENRICHED PEPTIDES ########################
+################################################################################
+# Summary of enriched peptides per subject used in the figure 1 legend.
+# - pooled: mean +/- sd pooled across all timepoints within a big_group
+# - by_tp : mean +/- sd per big_group x timepoint_recoded cell
+library(dplyr)
+pep_df <- alpha_df$`big_group` %>%
+  dplyr::filter(rank == "peptide_id")
+
+summary_pooled <- pep_df %>%
+  dplyr::group_by(big_group) %>%
+  dplyr::summarise(
+    n    = dplyr::n(),
+    mean = round(mean(richness, na.rm = TRUE), 2),
+    sd   = round(sd(richness, na.rm = TRUE), 2),
+    .groups = "drop"
+  )
+
+pep_df2 <- alpha_df$`big_group * timepoint_recoded` %>%
+  dplyr::filter(rank == "peptide_id")
+
+summary_by_tp <- pep_df2 %>%
+  dplyr::group_by(phip_interaction) %>%
+  dplyr::summarise(
+    n    = dplyr::n(),
+    mean = round(mean(richness, na.rm = TRUE), 2),
+    sd   = round(sd(richness, na.rm = TRUE), 2),
+    .groups = "drop"
+  )
+
+print(as.data.frame(summary_pooled))
+print(as.data.frame(summary_by_tp))
