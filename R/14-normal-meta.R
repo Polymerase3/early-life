@@ -12,7 +12,13 @@ suppressPackageStartupMessages({
   library(locfdr)
   library(png)
   library(grid)
+  library(arrow)
+  library(digest)
+  library(tibble)
+  library(rlang)
 })
+
+source("R/25-utils.R")
 
 base_dir <- file.path("results", "results")
 emp_fdr_cutoff <- 0.2
@@ -101,12 +107,20 @@ run_one <- function(comparison) {
 
   delta_df <- readr::read_csv(delta_path, show_col_types = FALSE)
 
-  # Drop duplicates on test/m_eff to mimic the quick-look logic
-  cmp_df <- delta_df |>
-    distinct(T_obs, m_eff, .keep_all = TRUE)
+  # One test per distinct peptide set. (T_obs, m_eff) is not an identifier --
+  # see the header of R/10-fdr.R -- so the stratum is keyed on its peptide set.
+  cmp_df <- delta_attach_keys(
+    delta_df,
+    delta_stratum_keys(
+      delta_df,
+      cache_path = file.path(base_dir, comparison, "DELTA_framework",
+                             "stratum_keys.csv")
+    )
+  ) |>
+    distinct(test_id, .keep_all = TRUE)
 
   cat("\nComparison:", comparison, "\n")
-  cat("Tests after dedup (distinct T_obs, m_eff): ", nrow(cmp_df), "\n", sep = "")
+  cat("Tests after dedup (distinct peptide set): ", nrow(cmp_df), "\n", sep = "")
 
   # Benjamini-Hochberg on permutation p-values (reference only)
   cmp_df <- cmp_df |>

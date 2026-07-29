@@ -12,6 +12,10 @@ library(phiper)
 library(Cairo)
 library(plotly)
 library(htmlwidgets)
+library(arrow)
+library(digest)
+
+source("R/25-utils.R")
 
 base_dir <- file.path("results", "results")
 db_path <- file.path("results", "delta_tables.duckdb")
@@ -42,9 +46,20 @@ delta_tbl <- map_dfr(delta_dirs, read_delta)
 
 target_cmp <- "kid_serum_T2_vs_kid_serum_T6"
 
-cmp_df <- delta_tbl |>
-  filter(comparison == target_cmp) |>
-  distinct(T_obs, m_eff, .keep_all = TRUE)
+# One test per distinct peptide set. (T_obs, m_eff) is not an identifier -- see
+# the header of R/10-fdr.R -- so the stratum is keyed on its peptide set instead.
+cmp_raw <- delta_tbl |>
+  filter(comparison == target_cmp)
+
+cmp_df <- delta_attach_keys(
+  cmp_raw,
+  delta_stratum_keys(
+    cmp_raw,
+    cache_path = file.path(base_dir, target_cmp, "DELTA_framework",
+                           "stratum_keys.csv")
+  )
+) |>
+  distinct(test_id, .keep_all = TRUE)
 
 # Benjamini-Hochberg on permutation p-values
 cmp_df <- cmp_df |>
@@ -278,8 +293,9 @@ bm_counts <- purrr::map_dfr(breastmilk_comparisons, function(cmp) {
     warning("Missing delta_table_fdr.csv for ", cmp)
     return(NULL)
   }
+  # delta_table_fdr.csv already carries test_id, written by R/10-fdr.R
   df <- readr::read_csv(path, show_col_types = FALSE) |>
-    distinct(T_obs, m_eff, .keep_all = TRUE)
+    distinct(test_id, .keep_all = TRUE)
   tibble::tibble(
     comparison  = cmp,
     total_tests = nrow(df),

@@ -318,4 +318,62 @@ if (nrow(meta_counts_long) > 0) {
 
 message("Done. Results written to: ", out_dir)
 
+# =============================================================================
+# Breast-milk pooling counts (for figure 1 legend / manuscript text)
+# =============================================================================
+# months_since_birth preserves the ORIGINAL mom_milk timepoint before recoding:
+#   0.5 = W2, 1 = M1, 2 = M2, 3 = M3, 6 = M6, 12 = M12
+# timepoint_recoded is what it got relabeled to (W2 -> M1, M2 -> M3).
+
+mm <- ps$data_long %>%
+  dplyr::filter(big_group == "mom_milk") %>%
+  dplyr::select(sample_id, subject_id, months_since_birth, timepoint_recoded) %>%
+  dplyr::distinct() %>%
+  dplyr::collect()
+
+# Raw sample counts per original timepoint
+pooled_sample_counts <- mm %>%
+  dplyr::mutate(orig_tp = dplyr::case_when(
+    months_since_birth == 0.5 ~ "W2 (recoded to M1)",
+    months_since_birth == 1   ~ "M1 (original)",
+    months_since_birth == 2   ~ "M2 (recoded to M3)",
+    months_since_birth == 3   ~ "M3 (original)",
+    months_since_birth == 6   ~ "M6",
+    months_since_birth == 12  ~ "M12 (excluded)",
+    TRUE ~ NA_character_
+  )) %>%
+  dplyr::count(orig_tp, name = "n_samples")
+
+# Subject-level overlap for M1 pool (W2 vs M1)
+m1_overlap <- mm %>%
+  dplyr::filter(months_since_birth %in% c(0.5, 1)) %>%
+  dplyr::mutate(src = dplyr::if_else(months_since_birth == 0.5, "has_W2", "has_M1")) %>%
+  dplyr::distinct(subject_id, src) %>%
+  dplyr::mutate(val = TRUE) %>%
+  tidyr::pivot_wider(names_from = src, values_from = val, values_fill = FALSE) %>%
+  dplyr::mutate(category = dplyr::case_when(
+    has_W2 & has_M1 ~ "both W2 & M1 (pooled)",
+    has_W2          ~ "W2 only (substitute)",
+    has_M1          ~ "M1 only (no pooling)"
+  )) %>%
+  dplyr::count(category, name = "n_subjects")
+
+# Subject-level overlap for M3 pool (M2 vs M3)
+m3_overlap <- mm %>%
+  dplyr::filter(months_since_birth %in% c(2, 3)) %>%
+  dplyr::mutate(src = dplyr::if_else(months_since_birth == 2, "has_M2", "has_M3")) %>%
+  dplyr::distinct(subject_id, src) %>%
+  dplyr::mutate(val = TRUE) %>%
+  tidyr::pivot_wider(names_from = src, values_from = val, values_fill = FALSE) %>%
+  dplyr::mutate(category = dplyr::case_when(
+    has_M2 & has_M3 ~ "both M2 & M3 (pooled)",
+    has_M2          ~ "M2 only (substitute)",
+    has_M3          ~ "M3 only (no pooling)"
+  )) %>%
+  dplyr::count(category, name = "n_subjects")
+
+print(pooled_sample_counts)
+print(m1_overlap)
+print(m3_overlap)
+
 invisible(crosstables)
