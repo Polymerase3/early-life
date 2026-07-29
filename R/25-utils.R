@@ -3722,3 +3722,169 @@ plot_similarity_heatmap <- function(sim_tbl,
 
   p
 }
+
+# ------------------------------------------------------------------------------
+# DELTA stratum identity keys
+#
+# A DELTA hypothesis is defined by the set of peptides its (rank, feature)
+# stratum aggregates over, not by the test statistic that falls out of it.
+# Distinct annotations routinely produce a bit-identical T_obs because the
+# statistic depends only on the multiset of per-peptide presence patterns, so
+# keying deduplication on (T_obs, m_eff) collapses unrelated hypotheses.
+#
+# delta_stratum_keys() rebuilds, for one comparison, the peptide set behind each
+# (rank, feature) stratum and returns a hash of it. Strata sharing a hash are the
+# same hypothesis (e.g. anno_animals/mouse, genus/Mus, species/Mus musculus);
+# strata with different hashes are not, however similar their statistics look.
+# ------------------------------------------------------------------------------
+
+delta_stratum_keys <- function(delta_df,
+                               data_long_path = "data/phiper_validated_babies_full.parquet",
+                               peptide_library = "results/peptide_library.rds",
+                               rank_cols = NULL,
+                               paired_by_candidates = c("subject_id", "dyade_recoded"),
+                               cache_path = NULL) {
+  if (!is.null(cache_path) && file.exists(cache_path)) {
+    return(readr::read_csv(cache_path, show_col_types = FALSE))
+  }
+
+  peplib <- if (is.character(peptide_library)) {
+    readRDS(peptide_library)
+  } else {
+    peptide_library
+  }
+
+  if (is.null(rank_cols)) {
+    rank_cols <- intersect(
+      c(
+        "phylum", "class", "order", "family", "genus", "species",
+        "is_auto", "is_infect", "is_EBV", "is_toxin", "is_PNP", "is_EM",
+        "is_MPA", "is_patho", "is_probio", "is_IgA", "is_flagellum",
+        "is_allergens", "anno_other", "anno_eucaryotic_pathogens",
+        "anno_animals", "anno_fly_worm_bee_cocroach_mite_mosquito",
+        "anno_plant_grass", "anno_is_fungi", "anno_fungi_type",
+        "anno_is_food", "anno_food_subcategory", "anno_food_item",
+        "anno_bacteria_archaea", "anno_is_homo_sapiens",
+        "anno_viruses_bacteriophage", "anno_is_lacto_phage"
+      ),
+      names(peplib)
+    )
+  }
+
+  # Peptides carried into the comparison: exist > 0 in either arm. This mirrors
+  # peptides_order in phiper::compute_delta(), which drops peptides with no
+  # positives before any stratum is formed.
+  group_cols <- sort(unique(c(delta_df$group1, delta_df$group2)))
+
+  ds <- arrow::open_dataset(data_long_path)
+  missing_groups <- setdiff(group_cols, names(ds))
+  if (length(missing_groups) > 0) {
+    stop("Group columns absent from ", data_long_path, ": ",
+         paste(missing_groups, collapse = ", "))
+  }
+
+  in_comparison <- Reduce(
+    function(a, b) rlang::expr(!!a | !!b),
+    lapply(group_cols, function(g) rlang::expr(!!rlang::sym(g)))
+  )
+
+  # Paired designs are additionally restricted to units present in both arms:
+  # compute_delta() builds its hits from those units only, so peptides positive
+  # solely in unpaired samples never enter a stratum. Which column carries the
+  # pairing (subject_id or dyade_recoded) is not recorded in the DELTA table, so
+  # it is recovered by matching the n_subjects_paired the table reports.
+  is_paired <- "design" %in% names(delta_df) &&
+    any(delta_df$design == "paired", na.rm = TRUE)
+  pair_ids <- NULL
+  paired_by <- NA_character_
+
+  if (is_paired) {
+    n_target <- unique(delta_df$n_subjects_paired[delta_df$design == "paired"])
+    n_target <- n_target[!is.na(n_target)]
+
+    for (cand in intersect(paired_by_candidates, names(ds))) {
+      ids <- lapply(group_cols, function(g) {
+        unique(
+          dplyr::collect(
+            dplyr::select(
+              dplyr::filter(ds, !!rlang::sym(g)),
+              dplyr::all_of(cand)
+            )
+          )[[cand]]
+        )
+      })
+      shared <- Reduce(intersect, ids)
+      if (length(n_target) == 1 && length(shared) == n_target) {
+        pair_ids <- shared
+        paired_by <- cand
+        break
+      }
+    }
+
+    if (is.null(pair_ids)) {
+      warning("Could not recover the pairing column for groups ",
+              paste(group_cols, collapse = "/"),
+              "; falling back to the unpaired peptide set. Affected strata will ",
+              "not verify against n_peptides_used and are left un-collapsed.")
+    }
+  }
+
+  used_q <- dplyr::filter(ds, !!in_comparison, exist > 0)
+  if (!is.null(pair_ids)) {
+    used_q <- dplyr::filter(used_q, !!rlang::sym(paired_by) %in% pair_ids)
+  }
+
+  used <- dplyr::collect(dplyr::select(used_q, peptide_id))
+  used <- unique(used$peptide_id)
+
+  peplib <- peplib[peplib$peptide_id %in% used, , drop = FALSE]
+
+  keys <- lapply(rank_cols, function(rk) {
+    vals <- as.character(peplib[[rk]])
+    keep <- !is.na(vals) & nzchar(vals)
+    if (!any(keep)) return(NULL)
+    split_pep <- split(peplib$peptide_id[keep], vals[keep])
+    tibble::tibble(
+      rank = rk,
+      feature = names(split_pep),
+      n_peptides_rebuilt = lengths(split_pep, use.names = FALSE),
+      pep_set_hash = vapply(
+        split_pep,
+        function(p) digest::digest(sort(unique(as.character(p))), algo = "sha1"),
+        character(1), USE.NAMES = FALSE
+      )
+    )
+  })
+
+  out <- dplyr::bind_rows(keys)
+
+  if (!is.null(cache_path)) {
+    dir.create(dirname(cache_path), recursive = TRUE, showWarnings = FALSE)
+    readr::write_csv(out, cache_path)
+  }
+
+  out
+}
+
+# Attach pep_set_hash to a DELTA table and fall back to a per-row unique key
+# wherever the rebuilt peptide set does not reproduce phiper's n_peptides_used.
+# A mismatch means the reconstruction is not trustworthy for that stratum, so it
+# is left un-collapsed (conservative) rather than merged on a guess.
+delta_attach_keys <- function(delta_df, keys) {
+  joined <- delta_df %>%
+    dplyr::left_join(keys, by = c("rank", "feature"))
+
+  verified <- !is.na(joined$pep_set_hash) &
+    !is.na(joined$n_peptides_used) &
+    joined$n_peptides_rebuilt == joined$n_peptides_used
+
+  joined$key_verified <- verified
+  joined$test_id <- ifelse(
+    verified,
+    paste(joined$pep_set_hash, joined$group1, joined$group2, sep = "|"),
+    paste("unverified", joined$rank, joined$feature,
+          joined$group1, joined$group2, sep = "|")
+  )
+
+  joined
+}

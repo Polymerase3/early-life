@@ -226,7 +226,7 @@ export_stability_heatmap_html <- function(
   tx <- pick_ticks_labels(col_ids)
   ty <- pick_ticks_labels(row_ids)
 
-  # 5) Plotly heatmap — Inferno **reversed**; first stop reserved for NA gray
+  # 5) Plotly heatmap: Inferno **reversed**; first stop reserved for NA gray
   inferno_scale <- list(
     list(0.0000, "#F0F0F0"),  # NA bin (mapped to -0.001)
     list(0.0005, "#fcffa4"),

@@ -49,7 +49,9 @@ This repository contains the analysis code written by **Mateusz Franciszek Kolek
 | `withr` | Scoped side effects |
 | `pak` | Fast package installation |
 
-**In-house package:** `phiper` 0.2.6 (source tarball included; see Installation below).
+**In-house package:** `phiper`. 0.2.6 for the main pipeline (`R/01`–`R/32`, source
+tarball included) and 0.4.2 for the review and validation scripts (`R/33` onwards).
+See Installation below.
 
 ---
 
@@ -57,18 +59,49 @@ This repository contains the analysis code written by **Mateusz Franciszek Kolek
 
 Estimated time: **< 5 minutes** on a standard internet connection.
 
-### 1. Install phiper from the included tarball
+### 1. Install phiper: two versions, by design
+
+This repository spans two phiper releases. That is intentional, not drift:
+
+| Scripts | phiper | Why |
+|---|---|---|
+| `R/01`–`R/32` (main pipeline) | **0.2.6** | written against the 0.2.6 API |
+| `R/33`–`R/40` (review, DELTA validation) | **0.4.2** | written later, against the current API |
+
+The main pipeline installs from the tarball in the repository root:
 
 ```r
 install.packages("phiper_0.2.6.tar.gz", repos = NULL, type = "source")
 ```
 
-Alternatively, install the latest development version from GitHub (although it is not recommended, as breaking changes occured since v. 0.2.6):
+The review and validation scripts need the current release:
 
 ```r
 # install.packages("remotes")
-remotes::install_github("Polymerase3/phiper")
+remotes::install_github("Polymerase3/phiper")   # 0.4.2
 ```
+
+**The two are not interchangeable, and not co-installable in one library.** 0.4.2
+removed 21 exports the main pipeline calls (`phip_convert()`, `add_exist()`,
+`get_peptide_library()`, `ph_prevalence_compare()`, `expand_phip_data()`,
+`get_peptide_meta()`, `phip_use_montserrat()` and `compute_alpha_diversity()`
+renamed to `compute_alpha()`), and added the `compute_alpha()`/`compute_pop()`
+pair that `R/33-review-batch-effects.R` uses. Running `R/01`–`R/32` under 0.4.2
+fails at the first data-loading call rather than at an obvious point.
+
+To work on both in one checkout, keep the versions in separate libraries and
+select one per session:
+
+```r
+.libPaths(c("~/R/phiper-0.2.6", .libPaths()))   # main pipeline
+.libPaths(c("~/R/phiper-0.4.2", .libPaths()))   # R/33 onwards
+```
+
+No script in one generation calls the other generation's API, so the boundary at
+`R/33` is clean. `tools/check_scripts.R` enforces it: every `phiper::` call is
+resolved against the NAMESPACE of *its own* target version, and it runs in CI on
+every push. It needs no phiper installation: 0.2.6 is read from the tarball and
+0.4.2 from the snapshot in `tools/phiper_0.4.2_NAMESPACE`.
 
 ### 2. Install all CRAN dependencies
 
@@ -122,13 +155,73 @@ To run the full analysis on your own PhIP-Seq data:
 4. Run the numbered scripts in order (`01-data-prepare.R` → `02-qc_counts.R` → …). Each script sources `R/25-utils.R` and `R/26-zzz.R` for shared utilities and comparison definitions.
 5. Outputs (figures, tables) are written to `results/` and `main_figures/`.
 
+Scripts `R/01`–`R/30` are the analysis pipeline behind the manuscript figures.
+`R/31` onwards were added afterwards and are described below.
+
+---
+
+## Review and validation scripts (`R/31` onwards)
+
+These scripts are not part of the figure pipeline. They cover data export and the
+work done in response to peer review, and they are run on demand rather than in
+sequence. `R/33` onwards require phiper 0.4.2 (see [phiper](#phiper)).
+
+### Data export
+
+| Script | Purpose |
+|---|---|
+| `R/31-save-meta.R` | Rebuilds the `phip_data` object from `data/phiper_validated_babies_full.parquet` under a preserved seed, joins the LLNEXT metadata, and writes the EGA submission artefacts (`data/sample_metadata_ega.csv`, `data/phiper_validated_babies_ega.parquet`). |
+| `R/32-curate-metadata-export.R` | Curates per-sample metadata for database export: joins the dyad-level table onto the per-sample table, collapses the timepoint-specific feeding variables, and recodes timepoints back to M/W/P notation. Writes `data/metadata_database_export/`. |
+
+### Batch effects and technical variation
+
+Reviewers noted that compartment (milk vs serum), and to a lesser degree
+timepoint, is nearly confounded with sequencing run, so group differences cannot
+be cleanly separated from batch and IP efficiency. All three scripts answer this
+using the **anchor samples**: the same serum sample IP'd in quadruplicate on
+every plate, so variation between anchors is pure technical noise.
+
+| Script | Purpose |
+|---|---|
+| `R/33-review-batch-effects.R` | Pulls the plate controls for the R25/R26/R27 plates and mirrors the run/plate diagnostics of `R/06-run-plate.R` on the anchors. Richness is the only alpha metric reported. Writes `review/batch_effects/`. |
+| `R/34-delta-rarefaction-validation.R` | Rarefies away the anchor-derived technical component of the richness difference and re-runs DELTA, to test whether the reported features survive. Matters because DELTA tests absolute rather than relative differences, so alpha-diversity gaps can drive results. |
+| `R/35-anchor-technical-correction.R` | For every comparison in the study, quantifies what percentage of the observed richness ratio is technical rather than biological. Same anchor logic as `R/34` without the rarefaction step. |
+
+### DELTA validation
+
+Reviewer comments 5 and 7 asked for a formal validation of DELTA: type-I and FDR
+calibration, power, robustness to unequal richness and small *n*, and a benchmark
+against an established method (GSEA). The anchors make an *empirical* null
+possible, one that carries the real peptide correlation structure and prevalence
+spectrum, which no parametric simulation reproduces. These scripts are built to
+run on a SLURM cluster; see `review/DELTA_validation/slurm/DEPLOY.md`.
+
+| Script | Purpose |
+|---|---|
+| `R/36-delta-validation-fetch-anchors.R` | Fetches every anchor control, builds the presence matrix and per-plate richness index. Produces the resource the other validation scripts draw on. |
+| `R/37-delta-validation-common.R` | Shared settings, sourced by `R/39` and `R/40`. Holds the paper's DELTA configuration copied from `R/03-analysis.R`, the annotation to peptide-set construction (identical feature universe), and a standard GSEA implementation with phenotype permutation. |
+| `R/38-delta-validation-prepare-templates.R` | Builds the effect templates for the power grid from real comparisons, so effect sizes, prevalence spectrum and wrong-direction fraction are realistic for this assay. |
+| `R/39-delta-validation-type1.R` | Type-I error and FDR calibration, in three arms: `balanced` (random split within run), `richness` (split deliberately confounded with anchor richness) and `paired` (plate-matched anchors, `stat_mode = "srlr_paired"`). |
+| `R/40-delta-validation-power.R` | Power of DELTA against GSEA over a grid of group sizes and annotation sizes, using the `R/38` templates. |
+
+Results and the written-up methods live in `review/DELTA_validation/`, including
+`METHODS_AND_RESULTS_DELTA_validation.qmd`.
+
 ---
 
 ## phiper
 
-The analyses rely on the in-house R package **phiper**. The version used in this project is **0.2.6**; the source tarball is included in the root of this repository:
+The analyses rely on the in-house R package **phiper**, at two versions:
 
-- `phiper_0.2.6.tar.gz`
+- **0.2.6**: the main pipeline, `R/01`–`R/32`. Source tarball included in the
+  root of this repository: `phiper_0.2.6.tar.gz`.
+- **0.4.2**: the review and DELTA validation scripts, `R/33`–`R/40`, written
+  after the 0.4.x API change. Installed from GitHub; its export list is vendored
+  at `tools/phiper_0.4.2_NAMESPACE` so `tools/check_scripts.R` can verify those
+  scripts without installing anything.
+
+See [Installation](#1-install-phiper-two-versions-by-design) for why the two are
+not interchangeable and how to keep both in one checkout.
 
 The latest version of phiper is maintained at: https://github.com/Polymerase3/phiper
 

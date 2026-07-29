@@ -17,6 +17,9 @@ LOG_FILE <- NULL
 MAX_GB <- 40
 CMP_INDEX <- NA_integer_
 CMP_KEY <- NULL
+# Root under which per-comparison output directories are written. Must match the
+# directory R/10-fdr.R reads from (its base_dir_default).
+RESULTS_ROOT <- file.path("results", "results")
 args <- commandArgs(trailingOnly = TRUE)
 for (arg in args) {
   if (grepl("=", arg)) {
@@ -43,6 +46,8 @@ for (arg in args) {
       if (!is.na(val_num)) CMP_INDEX <- val_num
     } else if (key %in% c("CMP_KEY", "COMPARISON_KEY")) {
       CMP_KEY <- sub("^['\\\"]|['\\\"]$", "", value)
+    } else if (key == "RESULTS_ROOT") {
+      RESULTS_ROOT <- sub("^['\\\"]|['\\\"]$", "", value)
     }
   }
 }
@@ -75,7 +80,7 @@ get_peptide_library(ps) %>%
 saveRDS(peplib_global, file = "results/peptide_library.rds")
 
 # define list of comparisons and longitudinal flags
-source("R/zzz.R")
+source("R/26-zzz.R")
 
 if (is.na(CMP_INDEX)) {
   env_idx <- Sys.getenv("SLURM_ARRAY_TASK_ID", "")
@@ -192,7 +197,7 @@ for (cmp_idx in seq_along(comparisons2)) {
     NULL
   }
   # create output directory for this comparison
-  out_dir <- file.path("results", label_dir)
+  out_dir <- file.path(RESULTS_ROOT, label_dir)
   dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
   # filter data for the two groups (always OR), then, if paired, keep only IDs with both groups
