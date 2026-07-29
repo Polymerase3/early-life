@@ -5,12 +5,30 @@
 # - Load DELTA_framework/delta_table.csv for each comparison
 # - Compute BH q-values (p_perm) and empirical-null FDR (locfdr on T_obs_stand)
 # - Save per-comparison table as DELTA_framework/delta_table_fdr.csv
+#
+# Multiplicity is controlled per comparison (each comparison is one family).
+#
+# Redundant hypotheses are collapsed before adjustment, because the annotation
+# hierarchy tests the same peptide set more than once (anno_animals/mouse,
+# genus/Mus and species/Mus musculus are one hypothesis, not three). The stratum
+# is identified by a hash of its peptide set -- see delta_stratum_keys() in
+# R/25-utils.R. Earlier versions keyed this on (T_obs, m_eff); that is not an
+# identifier, because T_obs depends only on the multiset of per-peptide presence
+# patterns and so collides across unrelated annotations. Both arms are reported:
+# the peptide-set-deduplicated primary analysis and a no-deduplication
+# sensitivity analysis over every (rank, feature, group1, group2) stratum.
 
 suppressPackageStartupMessages({
   library(readr)
   library(dplyr)
   library(locfdr)
+  library(arrow)
+  library(digest)
+  library(tibble)
+  library(rlang)
 })
+
+source("R/25-utils.R")
 
 bh_cutoff <- 0.1
 emp_fdr_cutoff <- 0.2
@@ -53,7 +71,10 @@ run_one <- function(comparison) {
   }
 
   delta_df <- readr::read_csv(delta_path, show_col_types = FALSE)
-  required_cols <- c("T_obs", "m_eff", "p_perm", "T_obs_stand")
+  required_cols <- c(
+    "T_obs", "m_eff", "p_perm", "T_obs_stand",
+    "rank", "feature", "group1", "group2", "n_peptides_used"
+  )
   missing_cols <- setdiff(required_cols, names(delta_df))
   if (length(missing_cols) > 0) {
     warning(
@@ -63,47 +84,91 @@ run_one <- function(comparison) {
     return(NULL)
   }
 
-  # Match 11-normal-meta.R: BH and locfdr are computed on distinct(T_obs, m_eff).
-  cmp_df_uniq <- delta_df %>%
-    dplyr::distinct(T_obs, m_eff, .keep_all = TRUE) %>%
-    dplyr::mutate(p_adj_bh = p.adjust(p_perm, method = "BH"))
+  # Identify each stratum by the peptide set it aggregates over. Group columns
+  # and the paired/unpaired design are taken from the table itself rather than
+  # parsed out of the directory name.
+  keys <- tryCatch(
+    delta_stratum_keys(
+      delta_df,
+      cache_path = file.path(delta_dir, "stratum_keys.csv")
+    ),
+    error = function(e) {
+      warning("Could not rebuild peptide-set keys for ", comparison, ": ",
+              conditionMessage(e))
+      NULL
+    }
+  )
+  if (is.null(keys)) {
+    return(NULL)
+  }
 
-  z_vals <- cmp_df_uniq$T_obs_stand
-  keep <- is.finite(z_vals)
-  cmp_df_uniq$fdr_emp_null <- NA_real_
+  delta_df <- delta_attach_keys(delta_df, keys)
 
-  if (sum(keep) > 0) {
+  n_unverified <- sum(!delta_df$key_verified)
+  if (n_unverified > 0) {
+    warning(
+      comparison, ": ", n_unverified,
+      " strata could not be verified against n_peptides_used; ",
+      "these are left un-collapsed."
+    )
+  }
+
+  # Adjust the empirical null on a set of z-values, returning per-row fdr.
+  emp_null_fdr <- function(z_vals, label) {
+    out <- rep(NA_real_, length(z_vals))
+    keep <- is.finite(z_vals)
+    if (sum(keep) == 0) {
+      warning("No finite T_obs_stand values for ", comparison, " (", label, ")")
+      return(out)
+    }
     ef <- tryCatch(
       locfdr::locfdr(z_vals[keep], plot = 0, df = 7, nulltype = 1),
       error = function(e) {
-        warning("locfdr failed for ", comparison, ": ", conditionMessage(e))
+        warning("locfdr failed for ", comparison, " (", label, "): ",
+                conditionMessage(e))
         NULL
       }
     )
     if (!is.null(ef) && !is.null(ef$fdr) && length(ef$fdr) == sum(keep)) {
-      cmp_df_uniq$fdr_emp_null[keep] <- ef$fdr
+      out[keep] <- ef$fdr
     } else if (!is.null(ef)) {
-      warning("locfdr did not return per-observation fdr for ", comparison)
+      warning("locfdr did not return per-observation fdr for ", comparison,
+              " (", label, ")")
     }
-  } else {
-    warning("No finite T_obs_stand values for ", comparison)
+    out
   }
 
-  fdr_by_test <- cmp_df_uniq %>%
-    dplyr::select(T_obs, m_eff, p_adj_bh, fdr_emp_null)
+  # --- primary arm: one test per distinct peptide set ------------------------
+  cmp_df_uniq <- delta_df %>%
+    dplyr::distinct(test_id, .keep_all = TRUE) %>%
+    dplyr::mutate(p_adj_bh = p.adjust(p_perm, method = "BH"))
+  cmp_df_uniq$fdr_emp_null <- emp_null_fdr(cmp_df_uniq$T_obs_stand, "primary")
 
   cmp_df_out <- delta_df %>%
     dplyr::select(-dplyr::any_of(c("p_adj_bh", "fdr_emp_null"))) %>%
-    dplyr::left_join(fdr_by_test, by = c("T_obs", "m_eff"))
+    dplyr::left_join(
+      dplyr::select(cmp_df_uniq, test_id, p_adj_bh, fdr_emp_null),
+      by = "test_id"
+    )
+
+  # --- sensitivity arm: every (rank, feature, group1, group2) stratum --------
+  cmp_df_out <- cmp_df_out %>%
+    dplyr::mutate(
+      p_adj_bh_nodedup = p.adjust(p_perm, method = "BH"),
+      fdr_emp_null_nodedup = emp_null_fdr(T_obs_stand, "sensitivity")
+    )
 
   readr::write_csv(cmp_df_out, out_path)
 
   bh_hits <- sum(cmp_df_uniq$p_adj_bh < bh_cutoff, na.rm = TRUE)
   emp_hits <- sum(cmp_df_uniq$fdr_emp_null < emp_fdr_cutoff, na.rm = TRUE)
+  sens_hits <- sum(cmp_df_out$p_adj_bh_nodedup < bh_cutoff, na.rm = TRUE)
   cat(
     sprintf(
-      "Saved: %s | source: %s | rows: %d | unique_tests: %d | BH q<%.2f: %d | locfdr<%.2f: %d\n",
-      out_path, base_dir, nrow(cmp_df_out), nrow(cmp_df_uniq), bh_cutoff, bh_hits, emp_fdr_cutoff, emp_hits
+      paste0("Saved: %s | rows: %d | tests: %d | unverified: %d | ",
+             "BH q<%.2f: %d | locfdr<%.2f: %d | BH no-dedup: %d\n"),
+      out_path, nrow(cmp_df_out), nrow(cmp_df_uniq), n_unverified,
+      bh_cutoff, bh_hits, emp_fdr_cutoff, emp_hits, sens_hits
     )
   )
 
@@ -177,8 +242,13 @@ load_selected_fdr <- function(pair) {
     return(NULL)
   }
 
+  if (!("test_id" %in% names(cmp_df))) {
+    warning("Missing test_id in selected comparison: ", cmp_id)
+    return(NULL)
+  }
+
   cmp_df %>%
-    dplyr::distinct(T_obs, m_eff, .keep_all = TRUE) %>%
+    dplyr::distinct(test_id, .keep_all = TRUE) %>%
     dplyr::mutate(
       comparison_id = cmp_id,
       group_left = lhs,
@@ -187,12 +257,34 @@ load_selected_fdr <- function(pair) {
 }
 
 selected_joined <- dplyr::bind_rows(lapply(metadata_pairs, load_selected_fdr))
+
+# metadata_pairs names kid_serum contrasts, so this selection is empty whenever
+# base_dir points elsewhere (e.g. results/results_milk). bind_rows() then yields
+# a zero-column tibble and the .data$ filters below would abort the script.
+if (nrow(selected_joined) == 0) {
+  message("No requested metadata comparisons found under ", base_dir,
+          "; skipping the metadata selection tables.")
+  empty_cols <- c("comparison_id", "group_left", "group_right", "rank",
+                  "feature", "p_perm", "p_adj_bh", "fdr_emp_null")
+  selected_joined <- tibble::as_tibble(
+    stats::setNames(rep(list(logical(0)), length(empty_cols)), empty_cols)
+  )
+}
+
 selected_bh <- selected_joined %>%
   dplyr::filter(!is.na(.data$p_perm), .data$p_perm < 0.05, !is.na(.data$p_adj_bh), .data$p_adj_bh < bh_cutoff)
 selected_fdr20 <- selected_joined %>%
   dplyr::filter(!is.na(.data$p_perm), .data$p_perm < 0.05, !is.na(.data$fdr_emp_null), .data$fdr_emp_null < emp_fdr_cutoff)
 
-bh_out_dir <- file.path("results", "BH_selection_metadata")
+# Keep the canonical path for the default results root (R/19-preterm-t2-bh-summary.R
+# reads it), but give any other root its own directory so a run over, say,
+# results/results_milk cannot overwrite the main selection tables.
+bh_out_dir <- if (identical(normalizePath(base_dir, mustWork = FALSE),
+                            normalizePath(base_dir_default, mustWork = FALSE))) {
+  file.path("results", "BH_selection_metadata")
+} else {
+  file.path("results", paste0("BH_selection_metadata_", basename(base_dir)))
+}
 dir.create(bh_out_dir, recursive = TRUE, showWarnings = FALSE)
 bh_out_path <- file.path(bh_out_dir, "BH_selection_metadata.csv")
 readr::write_csv(selected_bh, bh_out_path)
@@ -244,3 +336,73 @@ cat(
   "\n"
 )
 
+
+# ------------------------------------------------------------------------------
+# Reviewer-facing report: what changed when the deduplication key was corrected
+# from (T_obs, m_eff) to the peptide-set identity of each stratum.
+# ------------------------------------------------------------------------------
+
+key_change_rows <- lapply(which(has_fdr), function(i) {
+  cmp_id <- comparison_ids[[i]]
+  fdr_path <- fdr_paths[[i]]
+
+  cmp_df <- readr::read_csv(fdr_path, show_col_types = FALSE,
+                            name_repair = "unique_quiet")
+  needed <- c("T_obs", "m_eff", "p_perm", "p_adj_bh", "rank", "feature",
+              "group1", "group2")
+  if (!all(needed %in% names(cmp_df))) {
+    return(NULL)
+  }
+
+  # LEGACY-KEY-BEGIN
+  # Reproduce the superseded behaviour: BH over distinct(T_obs, m_eff), keeping
+  # the first row of each group, then propagated back by that same key. This is
+  # the only place the old key may appear; tools/check_scripts.R enforces that.
+  old_reps <- cmp_df %>%
+    dplyr::distinct(T_obs, m_eff, .keep_all = TRUE) %>%
+    dplyr::mutate(p_adj_bh_old = p.adjust(p_perm, method = "BH")) %>%
+    dplyr::select(T_obs, m_eff, p_adj_bh_old,
+                  rep_rank = rank, rep_feature = feature,
+                  rep_p_perm = p_perm)
+
+  cmp_df %>%
+    dplyr::left_join(old_reps, by = c("T_obs", "m_eff")) %>%
+    # LEGACY-KEY-END
+    dplyr::transmute(
+      comparison_id = cmp_id,
+      rank, feature, group1, group2,
+      p_perm,
+      p_adj_bh_old,
+      p_adj_bh_new = p_adj_bh,
+      p_adj_bh_nodedup,
+      # the annotation whose p_perm the old key borrowed this q-value from
+      borrowed_from_rank = rep_rank,
+      borrowed_from_feature = rep_feature,
+      borrowed_from_p_perm = rep_p_perm,
+      # TRUE  -> the old key stamped this annotation with another annotation's
+      #          q-value (the collision error itself)
+      # FALSE -> same annotation, but the old key under-counted the tests
+      #          entering BH, so the denominator was wrong
+      borrowed_from_other = rank != rep_rank | feature != rep_feature,
+      sig_old = !is.na(p_adj_bh_old) & p_adj_bh_old < bh_cutoff,
+      sig_new = !is.na(p_adj_bh) & p_adj_bh < bh_cutoff
+    ) %>%
+    dplyr::filter(sig_old != sig_new)
+})
+
+key_change_report <- dplyr::bind_rows(key_change_rows)
+change_out_path <- file.path(bh_out_dir, "fdr_key_change_report.csv")
+readr::write_csv(key_change_report, change_out_path)
+
+cat(
+  "\nSaved dedup-key change report:", change_out_path,
+  "\n  annotations whose q<", bh_cutoff, " call changes:", nrow(key_change_report),
+  "\n    gained significance:", sum(key_change_report$sig_new, na.rm = TRUE),
+  "| lost significance:", sum(key_change_report$sig_old, na.rm = TRUE),
+  "\n    q had been borrowed from another annotation:",
+  sum(key_change_report$borrowed_from_other, na.rm = TRUE),
+  "\n    same annotation, corrected test count:",
+  sum(!key_change_report$borrowed_from_other, na.rm = TRUE),
+  "\n  comparisons affected:", dplyr::n_distinct(key_change_report$comparison_id),
+  "\n"
+)

@@ -1,0 +1,63 @@
+# Conda environment for the DELTA type-I simulation on LiSC.
+#
+# r-base is pinned to 4.5 because every r-* package currently on conda-forge is
+# built against r45 (see the build strings: r45hc72bb7e_0 and friends). r-base
+# 4.6.1 exists but the package tree has not migrated to it, so leaving r-base
+# unpinned resolves to 4.6 and then fails or silently downgrades half the tree.
+# 4.5 also matches the R that produced the local results.
+#
+# phiper and phiperio are NOT here - they are GitHub-only and get installed on
+# top by setup_env.sh.
+name: delta-validation
+channels:
+  - conda-forge
+dependencies:
+  - r-base=4.5
+
+  # used directly by R/37 and R/39
+  - r-matrix
+  - r-dplyr
+  - r-purrr
+  - r-readr
+  - r-tibble
+  - r-tidyr
+  - r-ggplot2
+
+  # Must be present. They are only *Suggests* of phiper, so nothing in the
+  # dependency graph pulls them, but compute_delta branches on whether future
+  # is loadable: with it, work units get per-element L'Ecuyer streams; without
+  # it, n_workers falls back to 1 and it takes a different code path with a
+  # different RNG. That failure is silent - correct-looking numbers that do not
+  # match anything else.
+  - r-future
+  - r-future.apply
+
+  # R/40 parallelises over sims with furrr::future_map. Nothing else pulls it,
+  # and its absence is not caught by loading the script - the error only
+  # surfaces at the first future_map call, i.e. after the job has started.
+  - r-furrr
+
+  # phiper / phiperio Imports
+  - r-chk
+  - r-cli
+  - r-dbi
+  - r-dbplyr
+  - r-duckdb
+  - r-rlang
+  - r-scales
+  - r-tidyselect
+  - r-vegan
+  - r-rcpp
+  - r-rcppparallel
+  - r-rtsne
+  - r-plotly
+  - r-showtext
+  - r-sysfonts
+  - r-withr
+  - r-yaml
+
+  # to build phiper (it has compiled code: LinkingTo Rcpp, RcppParallel)
+  - r-remotes
+  - c-compiler
+  - cxx-compiler
+  - make

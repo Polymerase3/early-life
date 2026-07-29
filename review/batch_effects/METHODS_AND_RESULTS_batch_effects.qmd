@@ -1,0 +1,545 @@
+---
+title: "Assessment and Correction of Technical (Batch) Effects Using Anchor Controls"
+subtitle: "Methods and results in response to reviewer comments on batch structure"
+author: "Mateusz Franciszek Kolek"
+date: today
+format:
+  pdf:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    colorlinks: true
+    linkcolor: RoyalBlue
+    urlcolor: RoyalBlue
+    fig-pos: "!htbp"
+    fig-align: center
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=25mm
+      - right=25mm
+    fontsize: 11pt
+    linestretch: 1.1
+    papersize: a4
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{longtable}
+        \usepackage{float}
+        \usepackage{caption}
+        \captionsetup{font=small}
+        \renewcommand{\topfraction}{0.9}
+        \renewcommand{\bottomfraction}{0.7}
+        \renewcommand{\textfraction}{0.1}
+        \renewcommand{\floatpagefraction}{0.8}
+pdf-engine: xelatex
+execute:
+  echo: false
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    dev: "cairo_pdf"
+---
+
+```{r setup}
+library(dplyr)
+library(readr)
+library(knitr)
+
+kt <- function(x, ...) {
+  kable(x, format = "latex", booktabs = TRUE, linesep = "", ...)
+}
+
+# Display timepoint codes. Scripts and CSVs use internal T-codes; the report
+# uses the study's real-timepoint codes throughout. T0->P12, T1->P28, T2->B,
+# T4->M1, T6->M3, T7->M6, T8->M12.
+recode_tp <- function(x) {
+  x <- gsub("T0", "P12", x, fixed = TRUE)
+  x <- gsub("T1", "P28", x, fixed = TRUE)
+  x <- gsub("T2", "B",   x, fixed = TRUE)
+  x <- gsub("T4", "M1",  x, fixed = TRUE)
+  x <- gsub("T6", "M3",  x, fixed = TRUE)
+  x <- gsub("T7", "M6",  x, fixed = TRUE)
+  x <- gsub("T8", "M12", x, fixed = TRUE)
+  x
+}
+
+RF <- "rarefaction"
+anova_es  <- read_csv("anova_effect_sizes.csv", show_col_types = FALSE)
+depth_ct  <- read_csv("anchor_depth_crosstable.csv", show_col_types = FALSE)
+rich_dist <- read_csv("richness_distribution.csv", show_col_types = FALSE)
+rich_run  <- read_csv("anchor_richness_by_run_stats.csv", show_col_types = FALSE)
+depth_run <- read_csv("anchor_depth_total_by_run_stats.csv", show_col_types = FALSE)
+techdiff  <- read_csv(file.path(RF, "comparison_technical_differential.csv"),
+                      show_col_types = FALSE)
+retfac    <- read_csv(file.path(RF, "retention_factors_all.csv"),
+                      show_col_types = FALSE)
+design    <- read_csv(file.path(RF, "comparison_design.csv"),
+                      show_col_types = FALSE)
+stab      <- read_csv(file.path(RF, "delta_stability_all.csv"),
+                      show_col_types = FALSE)
+
+rs   <- stab %>% filter(scheme == "random", ref_sig)
+topk <- stab %>% filter(scheme == "top_k",  ref_sig)
+
+# adjusted p-value for a named run pair, from a pairwise stats table
+padj <- function(tbl, g1, g2) {
+  v <- tbl$p.adj[tbl$group1 == g1 & tbl$group2 == g2]
+  sprintf("%.3f", v)
+}
+
+# Headline numbers. Computed here rather than beside the section that first
+# prints them, because the summary chapter quotes them before those sections
+# are reached.
+dmin <- depth_ct %>% slice_min(med_depth, n = 1)
+dmax <- depth_ct %>% slice_max(med_depth, n = 1)
+
+maxtd     <- max(abs(techdiff$tech_diff_pct))
+maxtd_raw <- max(abs(techdiff$tech_diff_pct_raw))
+worst_raw <- recode_tp(gsub("_", " ",
+              techdiff$comparison[which.max(abs(techdiff$tech_diff_pct_raw))]))
+
+n_draws <- max(rs$n_iter)
+n_feat  <- stab %>% filter(scheme == "random") %>% nrow()
+n_cmp   <- n_distinct(stab$comparison)
+n_surv  <- sum(rs$pct_sig >= 80 & rs$sign_kept)
+n_fail  <- sum(rs$pct_sig < 80)
+```
+
+# Rationale, overall strategy and summary
+
+Because compartment (maternal milk vs. maternal serum vs. infant serum) and, to a lesser degree, timepoint are close to confounded with sequencing run in the study design, as outlined in the Supporting Figure S5 of the manuscript, differences attributed to the antibody repertoire could in principle be explained by run-to-run variation in immunoprecipitation (IP) efficiency, library preparation, or sequencing depth rather than by biology. To separate the technical component from the biological one, we exploited a set of internal **anchor controls**: the same serum sample carried on every IP plate in quadruplicate (four anchor replicates per plate). Because the anchor is the *same physical material* on every plate, any variation observed across plates or runs in the anchor is technical by construction.
+
+The reviewer-response work is implemented as three sequential R scripts:
+
+1. retrieval and diagnostic profiling of the plate anchors (`33-review-batch-effects.R`);
+2. estimation of a per-plate anchor richness index and its use to quantify how much of each group richness contrast is technical (`35-anchor-technical-correction.R`);
+3. an anchor-calibrated rarefaction procedure that re-runs the study's differential-enrichment test (DELTA) after removing the plate-level technical excess, together with the summary visualisation of observed versus rarefied DELTA statistics (`34-delta-rarefaction-validation.R`).
+
+Throughout, **richness** (the number of enriched peptides per sample, i.e. binary presence/absence summed over the peptide library after enrichment calling and normalisation) is used as the alpha-diversity metric.
+
+The document is deliberately split into two halves: **the methods come first and the results follow**. @sec-methods sets out how the anchors were retrieved, how the per-plate technical index was estimated, and how the two corrections are defined - a correction of the reported richness ratios, and an anchor-calibrated rarefaction under which DELTA is re-run. @sec-results then reports what those procedures actually return. The summary immediately below states the conclusions in full, so that the answer to the reviewer can be read without working through the machinery that produces it.
+
+## Summary of findings
+
+The reviewer's concern is that compartment is nearly confounded with sequencing run, so that the milk-versus-serum repertoire differences might be technical rather than biological. We addressed it with the plate anchors, and the answer is that **the technical effect is real, is measurable, and is far too small and too badly aligned with the compartment contrast to generate it**. Specifically:
+
+1. **A plate effect exists, and we quantify it rather than deny it.** Across runs the anchors carry $\varepsilon^2 = 0.17$ of richness variance, and Holm-adjusted pairwise Wilcoxon tests separate two of the three run pairs. But its *magnitude* is small: a 19.8% median spread across runs, against 64.5% in the study samples (@fig-anchor-run, @tbl-anova). Technical variation alone cannot account for the observed richness range.
+2. **Sequencing depth is comparable across plates and cannot drive richness anyway.** Per-plate median anchor depth spans only `r sprintf("%.2f", dmax$med_depth/dmin$med_depth)`-fold, and it does not order with richness - R26 is the *deepest* run and the *leanest* in anchor richness. More fundamentally, enrichment is called against a null fitted to each sample's own count distribution, so depth is normalised out by construction.
+3. **The compartment contrast runs across the one run boundary where the anchors are technically indistinguishable.** In run terms serum-versus-milk is essentially R25 versus R27: R25 carries serum only and no milk at all, R27 is three-quarters milk. That is precisely the run pair whose anchors do *not* separate (Holm-adjusted Wilcoxon $p = `r padj(rich_run, "R25", "R27")`$), while both pairs that *do* differ involve R26, which holds only 26 milk samples. The compartment effect is therefore generated where the technical difference is absent, and not where it is present.
+4. **Tested on the contrasts the manuscript actually reports, the technical component is under 3%.** Marginal run and plate effects are the wrong yardstick, because the reported groups draw from overlapping sets of plates and the technical component largely cancels between arms. Correcting each of the 21 reported richness comparisons by its own plate retention factors changes the group ratio by at most `r sprintf("%.2f", maxtd)`% (@tbl-techdiff) - against compartment effects of 40--190%.
+5. **Rarefying the technical excess away and re-running DELTA leaves the findings standing.** At the study's own $\alpha = 0.05$, `r n_surv` of `r nrow(rs)` reference-significant specificities survive across `r n_draws` draws, with **zero sign reversals** and a median `r sprintf("%.1f", median(rs$T_retained_pct))`% of the test statistic retained. The `r n_fail` that fall below the survival bar (@tbl-nonsurv) are all borderline findings from the small, unpaired stratified comparisons; every reference-significant feature in the paired within-subject and within-dyad families survives, including all of the mother-infant and serum-milk contrasts.
+
+**What this means.** The two results that matter most are the third and the fifth, and they are independent of one another. The third is a design argument: even before any correction, the technical structure of the runs does not line up with the compartment contrast, so batch effects are not positioned to manufacture it. The fifth is an empirical stress test: when we deliberately remove the entire anchor-estimated technical excess and re-run the actual differential test, the specificities the manuscript reports are still there, essentially undiminished. The cross-compartment claims - notably that *Lactobacillales* and *S. aureus* specificities are selectively enriched in milk relative to serum - are the strongest effects in the panel and are the least moved by the correction.
+
+One caveat is stated plainly rather than buried. The correction assumes richness responds proportionally to the plate's technical state (unit elasticity, @sec-elasticity). We could confirm this for serum ($\hat{\beta} = 0.89$, 95% CI $[0.55, 1.22]$), but milk sits on too few plates to estimate its elasticity, so for milk the assumption is imposed rather than verified. The rarefaction result in point 5 does not depend on it, which is why both lines of evidence are reported.
+
+# Methods {#sec-methods}
+
+## Retrieval of plate anchors
+
+Anchors were pulled for eleven IP plates spanning three sample-name runs (`PLATES` = R25P01--R25P04, R26P01--R26P03, R27P01--R27P04), with sixteen controls per plate (`CONTROLS_PER_PLATE` = 16), four of which are anchors. Run, plate, well, control type, and replicate index were parsed directly from the sample file name using regular expressions (`parse_controls()`, producing `run_id`, `plate_id`, `well`, `control_type`, `replicate`).
+
+## Data import
+
+The ZIGP tables store only the peptides that passed enrichment, so the full sample $\times$ peptide presence indicator (`exist`) was reconstructed by expanding each sample back onto the complete peptide grid, matching the main study's data-preparation step. The anchor ZIGP files were read with the study's standard converter (`phiperio::convert_standard()`, with `sample_id` taken from file names, `peptide_id` = "ID", `fold_change` = "fold\_change", input/hit counts mapped to "input"/"count", library attachment on, table materialised, automatic grid expansion off, ten cores, inside a preserved random-seed context). The object was then expanded to the full grid with an existence flag (`phiperio::expand_data(..., add_exist = TRUE, exist_col = "exist")`), and run and plate metadata were joined on.
+
+## Anchor diagnostics
+
+### Case counts
+
+A cross-tabulation of the number of anchor samples per run and plate was written out to document coverage (`run_plate_crosstable.csv`).
+
+### Alpha diversity (richness) across runs and plates
+
+Per-sample richness was computed with `phiper::compute_alpha()` in binary mode, grouped by the interaction of run and plate (`group_cols` = {`run_id`, `plate_id`}, `ranks` = "peptide\_id", `group_interaction = TRUE`, `interaction_only = TRUE`). The distribution of richness (n, minimum, median, maximum) was tabulated (`richness_distribution.csv`).
+
+Richness was displayed as boxplots overlaid with violins and jittered points (`alpha_box()`), broken out two ways (`metric_report()`): marginally by run, and by the run $\times$ plate interaction.
+
+All pairwise significance testing is Holm-adjusted pairwise **Wilcoxon**, across runs (`st_run`) and across plates within run (`st_plate`), with the corresponding statistics tables exported. A median-richness cross-table by run and plate was also written (`richness_median_crosstable.csv`).
+
+### Sequencing depth {#sec-depth-methods}
+
+To address the request to confirm comparable sequencing depth across plates, total sequencing depth (`depth_total`) was computed for the anchor samples by summing raw counts over the *entire* peptide library (approximately 357k peptides) directly from the `*.count.gz` files via a DuckDB query. It was tabulated per anchor sample (`anchor_depth.csv`), plotted with the same panel machinery, and summarised as per-plate medians (`anchor_depth_crosstable.csv`).
+
+It should be stressed that sequencing depth is not the quantity that determines richness in this assay, and that depth differences of the magnitude observed here cannot influence the reported richness in any meaningful way. Richness is not read off raw counts. A peptide is called enriched by the ZIGP normalisation and hit-calling step, which evaluates each peptide's observed count against a null distribution fitted to that same sample's own count distribution. The call is therefore *relative* and internal to the sample: if a sample is sequenced twice as deeply, its observed counts and its fitted null shift together, and the set of peptides standing out against that null is essentially unchanged. It could only begin to matter at depths so low that the null can no longer be estimated stably, which is orders of magnitude below the several million reads per anchor seen here.
+
+### Peptide prevalence (POP) run comparisons
+
+Because the anchor is identical material on every plate, any run-to-run shift in the prevalence of individual peptides is technical rather than biological. For each of the three run pairs (R25--R26, R25--R27, R26--R27), POP was computed on the anchor samples (`phiper::compute_pop()`, ranked at the peptide level, grouped by run, using the existence flag) and rendered as a group1-vs-group2 prevalence scatter, both as a static figure and as an interactive HTML widget annotated from the peptide library (`pop_tbl`, exported per pair).
+
+## Anchor richness index
+
+Scripts 34 and 35 share an estimation of a **per-plate anchor richness index** (`anchor_index()`). For each anchor ZIGP file, richness was taken as the number of data rows (file line count minus header), and only anchors with non-zero richness were retained (essentially all of them). To avoid letting one unlucky plate, each estimated from only four anchors, dominate the correction, the plate index was **shrunk by partial pooling**. A linear mixed model of log richness with a plate random effect (`lme4::lmer(log(rich) ~ 1 + (1 | plate))`) was fit, and the shrunken plate index (`A_shrunk`) was recovered as the exponentiated sum of the fixed intercept and the plate random effect. The raw plate-median richness (`A_raw`) was retained alongside it as a sensitivity reference. Partial-pooled indices were the primary quantity throughout; raw indices were reported in parallel.
+
+### The multiplicative model and the role of elasticity {#sec-elasticity}
+
+The correction rests on a stated **multiplicative model of richness**,
+
+$$R_j = \text{biology}_j \times \text{technical}_p^{\,\beta},$$
+
+in which a sample's observed richness $R_j$ is the product of a biological component specific to that sample and a technical component shared by every sample on plate $p$. The exponent $\beta$ is the **elasticity** of sample richness with respect to the plate technical state.
+
+**What elasticity means.** Elasticity is a proportional-response coefficient: the percentage change in one quantity produced by a one-percent change in another. Here,
+
+$$\beta = \frac{d \log R_j}{d \log A_p},$$
+
+i.e. if the plate's technical index rises by 1%, sample richness on that plate rises by $\beta$ percent. Because both sides are in logs, $\beta$ is unitless and independent of the scale of either richness or the anchor index. Three regimes are worth naming:
+
+- **$\beta = 1$ (unit elasticity)**: samples track the plate exactly. A plate that is 10% "hotter" in the anchor produces samples that are 10% richer. The technical effect is a pure multiplicative rescaling.
+- **$\beta < 1$ (inelastic)**: samples are partially buffered against the plate state; they absorb the technical shift less than fully. Real samples with saturating richness will tend to sit here.
+- **$\beta > 1$ (elastic)**: samples amplify the plate state.
+
+**Why it matters for the correction.** The correction applied in @sec-techdiff and @sec-rarefaction uses a per-plate retention factor $f_p = A_{\min} / A_p$ and rescales richness as $R_{\text{corr}} = f_p \times R_j$. That is exactly the $\beta = 1$ correction; the general form would be $R_{\text{corr}} = f_p^{\,\beta} \times R_j$. Elasticity is therefore the single parameter that sets *how much* of the anchor-observed plate variation is passed through to the samples, and misspecifying it biases the correction in a known direction.
+
+**What we could estimate.** Unit elasticity was supported for serum: the maternal-serum richness elasticity was estimated at $\hat{\beta} = 0.89$, 95% CI $[0.55, 1.22]$, a confidence interval comfortably containing 1. It is untested for milk, whose elasticity could not be estimated from the available plates; milk is concentrated on too few plates to identify a slope against the anchor index.
+
+## Technical differential of richness ratios {#sec-techdiff}
+
+### Why the reported comparisons must be tested directly
+
+It is important to look at the comparisons we actually perform in the manuscript, and not only at the marginal effects. Sections 4 and 5 asked how much richness varies across runs and across plates. That is the right first question, but it is not the question the manuscript's claims depend on. The contrasts we report, such as maternal serum versus milk or infant serum across timepoints, are not single-plate comparisons: each group in them draws samples from several plates at once, and the two groups being compared frequently sit on overlapping sets of plates.
+
+When that is the case, plate-level technical variation can partly or entirely **cancel** between the two arms. If both groups are spread over the same strong and weak plates in similar proportions, the technical component inflates the scatter *within* each group but contributes little or nothing to the difference *between* them. A marginal plate effect therefore does not translate one-to-one into bias in any given reported contrast, and its size on its own says nothing about how much of a particular result is technical. The only way to find out is to compute the technical component for the real comparisons themselves, which is what this section does.
+
+### What the procedure does, in plain terms
+
+For each comparison, the logic runs as follows:
+
+1. The anchors on every plate are the same serum sample, so any difference between plates in anchor richness is technical; it cannot be biology, because the material is identical.
+2. Within the set of plates that a given comparison actually spans, find the plate whose anchors are weakest, i.e. the one with the lowest anchor richness. This is the reference plate.
+3. For every other plate in that comparison, ask how much richer its anchors are than the reference plate's. That excess is the technical head start of that plate, and expressing it as a ratio gives a **retention factor** for the plate: the fraction of a sample's richness that would remain if the plate were brought down to the level of the weakest one.
+4. Apply those factors to the real study samples, scaling each sample's richness down by its own plate's factor. Because every factor is at most 1, no sample is ever inflated, and differences between samples sitting on the *same* plate, which are biological, are left untouched. Only the plate-level technical excess is removed.
+5. Recompute the between-group richness ratio from the corrected values and compare it with the observed one. The gap between the two is the share of the reported contrast that was attributable to plate technical variation, and what remains is the effect that survives.
+
+The number reported for each comparison therefore answers a single question: *of the richness difference we observe between these two groups, how much of it is still there once the plate technical excess has been taken out?*
+
+### Formal definition
+
+For every study comparison, `35-anchor-technical-correction.R` quantified the fraction of the observed richness contrast that is attributable to plate-level technical variation. A sample-level table was assembled from the study parquet in DuckDB (one row per sample: `big_group`, recoded timepoint, run, plate, a dyad flag, and richness = summed existence), with `plate` defined as the concatenation of run and plate identifiers. The comparison set comprised nine within-subject longitudinal contrasts (`paired_subject_comparisons`; maternal serum, infant serum, and milk across timepoints) and twelve within-dyad contrasts (`paired_dyade_comparisons`; mother-infant and serum-milk pairings).
+
+For a comparison of groups A and B, each sample's richness ($R_j$) was corrected by its plate retention factor,
+
+- $A_p$ = shrunken anchor index of the sample's plate,
+- $A_{\min}$ = minimum $A_p$ over the plates spanned by the comparison,
+- $f_p = A_{\min} / A_p \le 1$ (the per-plate retention factor),
+- $R_{j,\text{corr}} = f_p \times R_j$ (`R_corr_shrunk`; a raw-index analogue `R_corr_raw` was computed in parallel).
+
+Observed and corrected group ratios were formed from group medians (`ratio_obs` = median $R_A$ / median $R_B$; `ratio_corr` = median $R_{A,\text{corr}}$ / median $R_{B,\text{corr}}$), and the **technical differential** was defined as
+
+$$\texttt{tech\_diff\_pct} = 100 \times \left( \frac{\texttt{ratio\_obs}}{\texttt{ratio\_corr}} - 1 \right),$$
+
+i.e. the percentage by which plate technical differences inflate the observed group ratio, computed for both shrunken (`tech_diff_pct`) and raw (`tech_diff_pct_raw`) indices. This quantity is invariant to the choice of $A_{\min}$, since that common constant cancels in the ratio, so only the *relative* plate indices matter. Each comparison also recorded its group sizes, observed and corrected medians, plate counts, and number of shared plates. Results were sorted by absolute technical differential (`comparison_technical_differential.csv`) and summarised as a histogram of the technical differential across comparisons - overlaying the primary partially pooled index and the raw plate-median index by colour, so the wider raw spread is visible directly - and an observed-versus-corrected ratio scatter in which distance from the identity line is the technical component, points coloured by comparison family.
+
+## Anchor-calibrated rarefaction validation of DELTA {#sec-rarefaction}
+
+`34-delta-rarefaction-validation.R` tests whether the study's reported target specificities survive after the technical excess in richness has been rarefied away, and the study's differential-enrichment test (DELTA) has been re-run.
+
+### Comparisons and target features {#sec-targets}
+
+The twelve comparisons tested here are not an arbitrary selection. They are the contrasts presented in **Figures 2, 3 and 6 of the manuscript**, and they represent a subset of the most important findings in the manuscript that were discovered using DELTA.
+
+Timepoints are referred to throughout this report by the codes **P12, P28, B, M1, M3, M6, M12**. They map onto the real timepoints, and onto the internal codes still carried by the scripts and raw CSV outputs, as follows:
+
+| Code | Timepoint | Script code |
+|:--|:--|:--|
+| P12 | pregnancy, week 12 | T0 |
+| P28 | pregnancy, week 28 | T1 |
+| B   | birth | T2 |
+| M1  | month 1 | T4 |
+| M3  | month 3 | T6 |
+| M6  | month 6 | T7 |
+| M12 | month 12 | T8 |
+
+The comparisons were defined in three thematic batches (`COMPARISONS`):
+
+1. **The infant repertoire against its maternal origin and its own earlier timepoints**: infant serum at birth vs. maternal serum at birth; infant serum at month 3 and at month 12, each vs. infant serum at birth.
+2. **Milk over time and across compartments**: milk at month 6 vs. milk at month 1; maternal serum at birth vs. milk at month 1; infant serum at month 3 vs. milk at month 3.
+3. **Exposure strata within a timepoint**: breast- vs. mixed-feeding at month 3 and at month 12; siblings vs. no siblings at month 12; maternal smoking vs. no smoking at birth; vaginal vs. caesarean delivery at month 3 and at month 12.
+
+Each comparison carries a curated set of **target features** at defined taxonomic ranks (`TARGETS_*`, built by `tg()`), spanning viruses, bacteria, bacterial flagellins (the `is_flagellum` flag), and dietary antigens, with a pairing key (`paired_by`).
+
+### Retention factors and per-sample target richness
+
+For each comparison, a per-sample metadata table (`meta`: group, pairing key, plate, observed richness $R_j$) and a per-(sample, target-peptide) enrichment table carrying each peptide's within-sample fold-change rank (`tgt`, `rank_fc`) were built in DuckDB; the full enriched table was never materialised in R. Plate retention factors were computed exactly as in @sec-techdiff (`f_shrunk` = min `A_shrunk` / `A_shrunk` over all the comparison's plates; `f_raw` in parallel), and each sample's **target richness** was set to
+
+$$K_j = \max\left(\text{round}(f_p \times R_j),\, 1\right),$$
+
+so that no sample is ever emptied. Because every $f_p \le 1$, no sample is dropped and richness contrasts *within* a plate (the biological signal) are preserved; only the plate-level technical excess is removed. Per-comparison design and retention-factor tables were exported (`comparison_design.csv`, `retention_factors_all.csv`), reporting group sizes, plate and feature counts, target-peptide counts, and median $R$ and $K$.
+
+#### What the design table records {#sec-design-glossary}
+
+The per-comparison design (@tbl-design) is the bookkeeping for the rarefaction, and a few of its columns are easy to misread, so they are defined here explicitly:
+
+- **`n_a`, `n_b`** - the number of samples in each of the two groups being compared (for paired families, after restriction to complete pairs).
+- **`n_plates`** - the number of distinct IP plates the comparison's samples sit on; this is the set over which the retention factors are computed.
+- **`n_features`** - the number of curated **target features** tested in this comparison (@sec-targets). It varies across comparisons (13, 6, 5, or 2) simply because each contrast carries its own manuscript-derived target list: the maternal--infant birth contrast reports 13 features, the milk contrasts 6, the exposure strata 5, and the smoking contrast only 2. This is a property of what each comparison claims, not of the data volume.
+- **`n_target_pep`** - the number of peptides in the reference library (out of roughly 357k) whose annotation matches *any* of the comparison's target features. This is a **library inventory count**, not a per-sample quantity, which is why it is far larger than the per-sample richness: for the 13 birth features (which include broad taxa such as genus *Streptococcus* and the `is_flagellum` flag) about 21,000 library peptides carry a matching annotation, even though only a small enriched subset is ever present in any one sample.
+- **`median_R`** - the median per-sample **global** richness $R_j$: the total number of *enriched* peptides in a sample across the whole library. This is the enriched subset that actually reaches the test (of order hundreds to ~1,500), and it is the correct comparison for `n_target_pep`: the ~21,000 above is how many peptides *could* carry a birth annotation library-wide, whereas $R_j \approx 700$--1,500 is how many are enriched in a typical sample.
+- **`median_K`** - the median per-sample global richness *after* anchor thinning, i.e. the median of $K_j = \text{round}(f_p \times R_j)$. It sits just below `median_R` because only samples on the technically strongest plates are thinned at all.
+- **`min_f`** - the smallest per-plate retention factor $f_p = A_{\min}/A_p$ across the plates the comparison spans; it is the deepest thinning any sample in the comparison receives.
+
+```{r}
+#| label: tbl-design
+#| tbl-cap: "Per-comparison rarefaction design. `n_features` is the size of each comparison's curated target list; `n_target_pep` is a library-wide inventory of peptides carrying those annotations (not a per-sample count); `median_R` and `median_K` are per-sample global richness before and after thinning; `min_f` is the deepest per-plate retention factor."
+design %>%
+  transmute(
+    Comparison = recode_tp(comparison),
+    Family = family,
+    `n A` = n_a, `n B` = n_b,
+    Plates = n_plates,
+    Features = n_features,
+    `Target peptides` = formatC(n_target_pep, format = "d", big.mark = ","),
+    `median R` = median_R,
+    `median K` = median_K,
+    `min f` = sprintf("%.3f", min_f)
+  ) %>%
+  kt(align = "llrrrrrrrr") %>%
+  kableExtra::kable_styling(latex_options = "scale_down")
+```
+
+#### Global richness sets the thinning; the effect on a feature is feature-specific
+
+It is worth being explicit about which richness enters where, because the two are deliberately different. $R_j$ and $K_j$ above are **global**: $R_j$ is the sample's total enriched-peptide count over the whole library, and $K_j$ is its global target after thinning. The retention factor $f_p$ is likewise estimated from global anchor richness. This is the right scale for the *thinning*, because rarefaction models a sample that yielded fewer enriched peptides overall, and the peptides of any one feature compete for survival against every other enriched peptide in that sample, not only against each other.
+
+The quantity that matters for a given feature, however, is feature-specific, and it follows automatically. Consider *Staphylococcus aureus* in the infant-serum vs. milk comparison: a sample may have $R_j \approx 1{,}500$ enriched peptides overall but only a few dozen belonging to *S. aureus*. Thinning globally from $R_j$ down to $K_j$ removes a share of those *S. aureus* peptides too, and the number surviving is a random variable whose expectation is
+
+$$\mathbb{E}[\text{targets kept}] = K_j \times \frac{n_{\text{target},j}}{R_j} = f_p \times n_{\text{target},j},$$
+
+where $n_{\text{target},j}$ is the number of enriched target peptides in that sample. In other words, the plate retention factor ends up applied to the **feature-specific** richness exactly as one would want, but it arrives there through the global thinning rather than being imposed on the feature directly. Doing it this way, rather than deterministically multiplying each feature's peptide count by $f_p$, additionally carries the correct sampling variability: a feature with 20 enriched peptides has a genuinely noisier retention than one with 2,000, and that difference propagates into the draw-to-draw spread of the test statistic. A deterministic feature-level rescaling would understate that noise.
+
+### Rarefaction schemes
+
+Two thinning schemes were applied. In the **random** scheme (`rarefy_random()`, the primary arm), each sample was uniformly thinned from its $R_j$ enriched peptides down to $K_j$, and this arm was repeated `B_ITER` times.
+
+The implementation does not physically thin the whole sample; it draws the number of surviving target peptides directly with `stats::rhyper` and then keeps that many targets at random. Thinning a sample to $K_j$ peptides means drawing $K_j$ items, without replacement, from the $R_j$ enriched peptides of that sample. Of those $R_j$ items, $n_{\text{target},j}$ belong to the comparison's target features and $R_j - n_{\text{target},j}$ do not. The number of target peptides among the $K_j$ drawn is therefore, by the textbook definition of the hypergeometric distribution (the number of "successes" in a fixed-size draw without replacement from a finite two-class population),
+
+$$\text{targets kept} \sim \text{Hypergeometric}\left(m = n_{\text{target},j},\; n = R_j - n_{\text{target},j},\; k = K_j\right),$$
+
+which is precisely the parameterisation `rhyper(nn, m, n, k)` takes. Because the thinning is uniform, every subset of a given size is equally likely, so conditional on how many targets survive, *which* ones survive is a uniform random subset (exchangeability). Drawing the count and then sampling that many targets at random is therefore exactly equivalent in distribution to thinning the entire sample and reading off the targets afterwards. The advantage is purely computational: the draw never has to touch the hundreds of thousands of non-target peptides, which is what makes 500 draws across 12 comparisons tractable. In the **top-K** scheme (`rarefy_top_k()`), each sample deterministically kept its $K_j$ highest-fold-change target peptides; a case in which rarefaction always discards the weakest signal rather than a random slice of it. A third, un-rarefied reference arm ("none") retained all enriched target peptides.
+
+### DELTA re-estimation
+
+Samples are restricted in DuckDB to those belonging to the comparison (`WHERE flag_a OR flag_b`), and for paired comparisons further to complete pairs only, matching `03-analysis.R`. Peptides are restricted to those mapping to that comparison's target features, and `compute_delta()` then drops any of those with zero positives (@sec-targets). The full enriched table is never materialised in R. **This restriction is deliberate: the purpose is to re-test the reported findings under rarefaction, not to repeat the genome-wide scan.** It is also why the significance calls in this document are confined to a restricted feature family and are not comparable to the study-wide q-values.
+
+For each (comparison, draw), a sample $\times$ target-peptide grid was constructed with an existence flag set from the retained peptides, and DELTA was recomputed (`phiper::compute_delta()`, `delta_once()`) with settings matched to the main analysis: the signed-rank statistic in unpaired (`srlr`) or paired (`srlr_paired`, linked on `paired_by`) mode according to family, equal peptide weighting, no winsorisation (`winsor_z = Inf`), the comparison's target features supplied as the keep-ranks list, and a permutation count `B_permutations = B_PERM` (default 2000). This permutation budget is lower than the study's (approximately 150k); since it sets the resolution of the permutation p-value rather than the test statistic, any significance call made here is coarser than the paper's and is confined to this restricted feature family, so it is not comparable to the study-wide q-values.
+
+Jobs were dispatched one per (comparison, draw) over a parallel back-end (`future`, `N_CORES` workers, default 30), with BLAS threading pinned to a single thread to prevent oversubscription and a fixed master seed (`SEED` = 20260718) propagated to the workers for reproducibility. All per-draw DELTA results were concatenated and exported (`delta_iterations_all.csv`).
+
+### Stability summary and interpretation
+
+The reportable quantity is the fraction of draws in which each finding holds. Using the reference arm's observed statistic and p-value (`T_ref`, `p_ref`), a stability table was built per (comparison, family, rank, feature, scheme): the number of iterations, the percentage of draws significant at $\alpha = 0.05$ (`pct_sig`), matching the significance threshold used in the study itself (`p_perm < 0.05`), the median and 5th/95th-percentile test statistic across draws (`median_T`, `T_q05`, `T_q95`), and the median permutation p-value. Derived flags recorded whether the reference call was significant (`ref_sig`), whether the sign of the effect was preserved (`sign_kept`), and the fraction of the observed statistic retained after rarefaction (`T_retained_pct` = $100 \times$ `median_T` / `T_ref`). A feature was counted as *surviving* if, in the primary random arm, it remained significant in at least 80% of draws with its sign preserved (`delta_stability_all.csv`).
+
+The test is explicitly one-sided in interpretation: survival is strong evidence that a specificity is biological, whereas failure is *not* proof it is spurious, because rarefaction also removes genuine peptides.
+
+\clearpage
+
+# Results {#sec-results}
+
+## The anchors do show a measurable plate effect, but a small one
+
+**@fig-anchor-run is the single most important figure in this document, and the rest of this section is essentially a commentary on it.** It shows anchor richness by run, with every study sample sequenced on those same plates drawn behind in grey and the anchors themselves in red. Because the anchors are the same physical serum on every plate, the red points carry *only* technical variation, while the grey cloud carries technical and biological variation together. The comparison between the two is what the reviewer's question turns on, and it can be read directly off the figure.
+
+Forty-four anchor replicates passed retrieval and had non-zero richness (four per plate across eleven plates). Anchor richness had a median of `r rich_dist$median` enriched peptides (range `r rich_dist$min`--`r rich_dist$max`), and in @fig-anchor-run those red points sit squarely inside the grey study distribution rather than off to one side of it.
+
+A plate effect is present and is not dismissed. In the anchors, run explained $\varepsilon^2 = 0.174$ of richness variance ($p = 0.0075$), and Holm-adjusted pairwise Wilcoxon tests separated R25 from R26 ($p = `r padj(rich_run, "R25", "R26")`$) and R26 from R27 ($p = `r padj(rich_run, "R26", "R27")`$), but not R25 from R27 ($p = `r padj(rich_run, "R25", "R27")`$); these are the three brackets drawn across the top of @fig-anchor-run. At the finer run $\times$ plate level the effect was no longer significant ($\varepsilon^2 = 0.143$, $p = 0.12$), consistent with only four replicates per plate, and no pairwise plate contrast within any run reached significance - in @fig-anchor-runplate every within-run bracket is `ns`.
+
+The informative comparison is against the study samples, where the same variance decomposition is confounded with biology (@tbl-anova).
+
+```{r}
+#| label: tbl-anova
+#| tbl-cap: "Variance in richness explained by run and by run $\\times$ plate, in the anchors (technical variation only) versus the study samples (technical and biological variation confounded). Spread is the median richness range across levels, as a percentage of the minimum."
+anova_es %>%
+  transmute(
+    Dataset     = dataset,
+    Model       = sub("richness ~ ", "", model),
+    n           = n,
+    `eps^2`     = sprintf("%.3f", eps_sq),
+    `CI low`    = sprintf("%.3f", ci_low),
+    p           = format.pval(p_value, digits = 2, eps = 1e-30),
+    `Spread %`  = sprintf("%.1f", med_spread_pct)
+  ) %>%
+  kt() %>%
+  kableExtra::kable_styling(latex_options = "scale_down")
+```
+
+The two columns of @tbl-anova report complementary things. $\varepsilon^2$ is the *proportion* of richness variance attributable to the grouping (run, or run $\times$ plate); it says how reliably the levels differ but nothing about by how much. The **median spread** is that missing magnitude: it is the range of the per-level median richness - the highest level median minus the lowest - expressed as a percentage of the lowest. A median spread of 19.8% therefore means the richest run's median sits about a fifth above the leanest run's; it is a scale-free measure of how far apart the group medians actually sit, and it is what tells us whether a statistically detectable effect is also a *large* one.
+
+Two points matter here. First, the *proportion* of variance attributable to run is comparable in anchors and study samples ($\varepsilon^2 \approx 0.16$--$0.17$), but the *magnitude* of the median spread is three-fold larger in the study samples (64.5% vs. 19.8%); the technical component alone cannot account for the observed richness range. This is the contrast @fig-anchor-run is built to make visible: the grey study cloud shifts substantially from run to run, most obviously upward in R27, while the red anchors stay at essentially the same level throughout. Second, and directly addressing the reviewer's concern about milk: in run terms the serum-versus-milk contrast is essentially **R25 versus R27**. R25 carries serum only (149 maternal-serum and 171 infant-serum samples, and *zero* milk), whereas R27 is three-quarters milk (240 of its 320 samples). These are precisely the two runs whose anchors are technically **indistinguishable**; R25 vs. R27 is the one run pair that does not separate (Holm-adjusted Wilcoxon $p = `r padj(rich_run, "R25", "R27")`$; @fig-anchor-run), while both run pairs that *do* differ (R25--R26 and R26--R27) involve R26, which holds only 26 milk samples. The compartment contrast is thus generated across the one run boundary at which the anchors show no technical difference at all, not across the boundaries where a technical difference exists. This, rather than any statement about variance inside the milk arm, is what answers the reviewer.
+
+A within-milk richness ANOVA is consistent with the same conclusion but should not be leaned on, and we flag its weakness openly: milk sits on only two runs at a 26-vs-240 (R26 vs. R27) split, and the run $\times$ plate model has to drop R26P01 and R26P02 (1 and 2 milk samples) as degenerate. Within that imbalance no run or plate effect is detectable ($\varepsilon^2 = 0$, $p = 0.47$ and $0.74$; median spread 6.8--7.9%), but this is an underpowered null, not a clean one, and the informative statement remains the R25/R27 anchor equivalence above.
+
+![**Richness by run: anchors (red) against all study samples on the same plates (grey).** The anchors are identical serum material on every plate, so all variation among the red points is technical by construction; the grey points are the study samples and carry biology on top of that. Boxes, violins and the Holm-adjusted pairwise Wilcoxon brackets describe the anchors only. Note that the grey cloud moves between runs - it is highest in the milk-heavy R27 - while the red anchors do not. The y-axis is clipped at the 99th percentile of the study samples, which hides a single 14,609-peptide outlier.](anchor_richness_by_run.png){#fig-anchor-run width=80%}
+
+![**Richness by run and plate**, same construction as @fig-anchor-run. The per-plate anchor effect is not significant at four replicates per plate: every within-run bracket is `ns`.](anchor_richness_by_run_plate.png){#fig-anchor-runplate width=88%}
+
+## Sequencing depth is comparable across plates and cannot drive richness
+
+Total anchor sequencing depth, summed over the full 357k-peptide library, ranged from a per-plate median of `r sprintf("%.2fM", dmin$med_depth/1e6)` (`r paste0(dmin$run_id, dmin$plate_id)`) to `r sprintf("%.2fM", dmax$med_depth/1e6)` (`r paste0(dmax$run_id, dmax$plate_id)`) reads, a `r sprintf("%.2f", dmax$med_depth/dmin$med_depth)`-fold span. Holm-adjusted pairwise Wilcoxon tests do separate some runs (R25 vs. R26 $p = `r padj(depth_run, "R25", "R26")`$; R26 vs. R27 $p = `r padj(depth_run, "R26", "R27")`$; R25 vs. R27 $p = `r padj(depth_run, "R25", "R27")`$), so the differences are real, but they are small in magnitude and do not order the same way as richness: R26 has the *highest* median depth and the *lowest* anchor richness.
+
+As set out in @sec-depth-methods, this is expected rather than surprising, because depth is normalised out during hit calling: enrichment is decided relative to a null fitted to each sample's own count distribution, so scaling a sample's depth scales its null with it. Depth differences of this size cannot propagate into richness in any meaningful way.
+
+```{r}
+#| label: tbl-depth
+#| tbl-cap: "Per-plate median anchor sequencing depth, summed over the entire peptide library."
+depth_ct %>%
+  transmute(
+    Run = run_id, Plate = plate_id, n = n,
+    `Median total depth` = formatC(med_depth, format = "d", big.mark = ",")
+  ) %>%
+  kt(align = "llrr") %>%
+  kableExtra::kable_styling(latex_options = "basic")
+```
+
+The same distributions are shown directly in @fig-depth-run and @fig-depth-runplate: the anchor depth is comparable across runs and plates, and its ordering does not track richness (R26 is the deepest but the leanest in anchor richness).
+
+![**Sequencing depth by run**, summed over the full peptide library: anchors in red, all study samples on the same plates in grey. Boxes, violins and the Holm-adjusted pairwise Wilcoxon brackets describe the anchors only. The anchors sit inside the study depth distribution, and neither tracks the richness ordering of @fig-anchor-run.](anchor_depth_total_by_run.png){#fig-depth-run width=80%}
+
+![**Sequencing depth by run and plate**, same construction as @fig-depth-run.](anchor_depth_total_by_run_plate.png){#fig-depth-runplate width=88%}
+
+## Partial pooling substantially stabilises the plate index
+
+```{r}
+#| label: plate-index
+pidx <- retfac %>% distinct(plate, A_raw, A_shrunk) %>% arrange(plate)
+```
+
+The raw plate-median anchor richness spans `r min(pidx$A_raw)` (`r pidx$plate[which.min(pidx$A_raw)]`) to `r max(pidx$A_raw)` (`r pidx$plate[which.max(pidx$A_raw)]`), a `r sprintf("%.2f", max(pidx$A_raw)/min(pidx$A_raw))`-fold range driven partly by the four-replicate sampling noise. After partial pooling, the shrunken index spans `r sprintf("%.1f", min(pidx$A_shrunk))` to `r sprintf("%.1f", max(pidx$A_shrunk))`, a `r sprintf("%.2f", max(pidx$A_shrunk)/min(pidx$A_shrunk))`-fold range (@tbl-plateindex).
+
+```{r}
+#| label: tbl-plateindex
+#| tbl-cap: "Raw plate-median versus partially pooled anchor richness index."
+pidx %>%
+  transmute(Plate = plate,
+            `A_raw` = sprintf("%.1f", A_raw),
+            `A_shrunk` = sprintf("%.1f", A_shrunk)) %>%
+  kt(align = "lrr") %>%
+  kableExtra::kable_styling(latex_options = "basic")
+```
+
+The consequence for the correction is direct: retention factors computed from raw medians reach as low as $f = `r sprintf("%.3f", min(retfac$f_raw))`$, whereas the shrunken factors bottom out at $f = `r sprintf("%.3f", min(retfac$f_shrunk))`$. Using raw medians would let R26P01, a single plate estimated from four anchors, force a 37% rarefaction on every other plate in any comparison it touches. Both are reported, but the shrunken index is the primary.
+
+## The technical differential is below 3% in every comparison
+
+Across all `r nrow(techdiff)` richness comparisons (nine within-subject, twelve within-dyad), the technical differential never exceeded `r sprintf("%.2f", maxtd)`% in absolute value under the primary partially pooled index (@tbl-techdiff). Both the partially pooled (`ratio corr`, `tech diff %`) and the raw-index (`ratio corr raw`, `tech diff % raw`) corrections are reported side by side.
+
+```{r}
+#| label: tbl-techdiff
+#| tbl-cap: "Technical differential for all 21 richness comparisons, sorted by absolute magnitude of the partially pooled differential. `tech diff %` is the percentage by which plate technical variation inflates the observed group ratio; columns marked `raw` repeat the correction using the un-pooled raw plate-median index."
+techdiff %>%
+  transmute(
+    Comparison = recode_tp(gsub("_", " ", comparison)),
+    `ratio obs` = sprintf("%.3f", ratio_obs),
+    `ratio corr` = sprintf("%.3f", ratio_corr),
+    `ratio corr raw` = sprintf("%.3f", ratio_corr_raw),
+    `tech diff %` = sprintf("%+.2f", tech_diff_pct),
+    `tech diff % raw` = sprintf("%+.2f", tech_diff_pct_raw),
+    `shared plates` = shared_plates
+  ) %>%
+  kt(align = "lrrrrrr") %>%
+  kableExtra::kable_styling(latex_options = "scale_down")
+```
+
+The serum-milk contrasts sit at $-2.1$% to $-2.9$% under the primary index, meaning the anchor-derived correction *shrinks the apparent serum-to-milk richness deficit by under three percent*. To put that in perspective, the observed serum/milk ratios are on the order of 0.35--0.70, i.e. milk richness exceeds serum richness by 40--190%. A 3% technical adjustment does not approach the size of the effect it would need to explain. The sign is also worth noting: it is negative, so correcting for the plate effect makes the milk-serum separation *slightly smaller* but leaves its direction and near-entire magnitude intact.
+
+The raw-index columns tell the same story with more scatter, and that extra scatter is itself the case for shrinkage. Under the un-pooled raw plate medians the differential is systematically larger in absolute value - reaching `r sprintf("%.1f", maxtd_raw)`% for `r worst_raw` - because the raw index lets a thinly sampled plate (here a two-plate milk arm estimated from four anchors each) swing the correction. That `r sprintf("%.1f", maxtd_raw)`% is not evidence of a real technical effect of that size; it is the four-replicate sampling noise of one plate propagating into the ratio, which is exactly what the partial-pooling step is there to absorb. Under the primary shrunken index every one of the `r nrow(techdiff)` differentials stays below `r sprintf("%.1f", maxtd)`%.
+
+Comparisons sharing all eight plates (the maternal-serum and infant-serum longitudinal contrasts) came in between $-1.05$% and $+2.20$% on the primary index, confirming that the differential is small even where the correction has the least room to act. This is the cancellation effect described above made concrete: contrasts whose two arms sit on the same plates carry almost no net technical component.
+
+![Distribution of the anchor-derived technical differential across all 21 comparisons, shown for both plate indices: the primary partially pooled (GLMM-shrunk) index and the raw plate-median index, overlaid by colour. The raw index has the wider spread, which is the argument for shrinkage.](rarefaction/technical_differential_histogram.png){#fig-techhist width=100%}
+
+![Observed versus anchor-corrected richness ratio. Distance from the dashed identity line is the technical component.](rarefaction/richness_ratio_before_after.png){#fig-ratioscatter width=92%}
+
+## 52 of 57 reference-significant DELTA findings survive rarefaction
+
+The rarefaction validation was run at **`B_ITER` = `r n_draws` draws** per comparison, across `r n_cmp` comparisons and `r n_feat` comparison $\times$ feature pairs, with 2000 permutations per DELTA re-estimation. Retention factors ranged from $f = `r sprintf("%.3f", min(retfac$f_shrunk))`$ to $1.0$, so the most technically inflated plate had approximately 11% of its enriched peptides thinned away.
+
+Of the `r n_feat` features tested, **`r nrow(rs)` were significant in the un-rarefied reference arm**. Of those `r nrow(rs)`:
+
+- **`r n_surv` survived** (significant in $\ge$ 80% of draws with sign preserved), a `r sprintf("%.0f", 100*n_surv/nrow(rs))`% survival rate;
+- **`r n_fail` did not clear the 80% bar. These are named individually in @tbl-nonsurv**, together with their reference statistic, reference p-value, retained effect size and percentage of draws significant;
+- **`r sum(!rs$sign_kept)` sign reversals**;
+- median test statistic retained **`r sprintf("%.1f", median(rs$T_retained_pct))`%** (minimum `r sprintf("%.1f", min(rs$T_retained_pct))`%, maximum `r sprintf("%.1f", max(rs$T_retained_pct))`%);
+- **`r sum(rs$T_retained_pct < 50)` features** retained below 50% of their statistic.
+
+`r sum(rs$pct_sig == 100)` of the `r nrow(rs)` were significant in **100%** of the `r n_draws` draws.
+
+The `r sum(rs$pct_sig < 80)` features that do not clear the 80% bar are listed in @tbl-nonsurv, and they share a clear profile. All `r sum(rs$pct_sig < 80)` come from the **stratified** (unpaired, exposure-strata) comparisons, which are the smallest and least powered in the panel; all had reference p-values close to the 0.05 threshold to begin with ($p_{\text{ref}}$ between `r sprintf("%.3f", min(rs$p_ref[rs$pct_sig<80]))` and `r sprintf("%.3f", max(rs$p_ref[rs$pct_sig<80]))`); and all retain most of their effect size, with `T_retained_pct` between `r sprintf("%.1f", min(rs$T_retained_pct[rs$pct_sig<80]))`% and `r sprintf("%.1f", max(rs$T_retained_pct[rs$pct_sig<80]))`%. What fails is therefore not the effect but the *significance call*: a finding that sits just inside $p < 0.05$ before rarefaction will cross back and forth over that line as draws remove a few percent of its peptides. None of them reverses sign.
+
+```{r}
+#| label: tbl-nonsurv
+#| tbl-cap: "Reference-significant features that fall below the 80%-of-draws survival bar at the study's alpha of 0.05. All are stratified (unpaired) comparisons with borderline reference p-values; all retain the large majority of their test statistic and none reverses sign."
+rs %>%
+  filter(pct_sig < 80) %>%
+  arrange(pct_sig) %>%
+  transmute(
+    Comparison = recode_tp(comparison),
+    Family = family,
+    Feature = feature,
+    `T_ref` = sprintf("%.2f", T_ref),
+    `p_ref` = sprintf("%.4f", p_ref),
+    `T retained %` = sprintf("%.1f", T_retained_pct),
+    `% draws sig.` = sprintf("%.1f", pct_sig)
+  ) %>%
+  kt(align = "lllrrrr") %>%
+  kableExtra::kable_styling(latex_options = "scale_down")
+```
+
+The contrast with the paired families is sharp. Every one of the `r sum(rs$family %in% c("within-subject","within-dyad"))` reference-significant features in the **within-subject** and **within-dyad** families survives, and none of them falls below `r sprintf("%.1f", min(rs$pct_sig[rs$family %in% c("within-subject","within-dyad")]))`% of draws. This includes all of the mother-infant and serum-milk contrasts at which the reviewer's concern is directed.
+
+The deterministic **top-K case**, in which rarefaction always discards the weakest fold-changes rather than a random slice, was gentler still: `r sum(topk$pct_sig >= 80 & topk$sign_kept)`/`r nrow(topk)` significant with sign preserved, median T retained `r sprintf("%.1f", median(topk$T_retained_pct))`%, minimum `r sprintf("%.1f", min(topk$T_retained_pct))`%.
+
+![Observed versus rarefied DELTA statistics, primary random arm. Points on the dashed identity line are unaffected by rarefaction; whiskers span the 5th--95th percentile across draws. The whiskers are deliberately drawn over the markers, because the draw-to-draw spread is only about 1% of the axis range and is therefore usually narrower than the marker itself - that tightness is the result, not a plotting artefact.](rarefaction/observed_vs_rarefied_scatter.png){#fig-scatter width=98%}
+
+![The same features under random thinning (primary) and top-K thinning (deterministic worst case). The top-K panel carries no whiskers because that scheme has no draw-to-draw variation: it always keeps the same highest-fold-change peptides.](rarefaction/observed_vs_rarefied_by_scheme.png){#fig-scheme width=100%}
+
+### The milk-versus-serum findings specifically
+
+Because these carry the reviewer's concern, they are worth isolating. In `momB_vs_milkM1` and `kidM3_vs_milkM3`, the two cross-compartment comparisons, every target feature was reference-significant and every one survived at the permutation resolution floor in 100% of draws (@tbl-milk).
+
+```{r}
+#| label: tbl-milk
+#| tbl-cap: "The two cross-compartment (serum versus milk) comparisons. These are the most strongly rarefied comparisons in the panel, since they span the widest plate range."
+rs %>%
+  filter(comparison %in% c("momT2_vs_milkT4", "kidT6_vs_milkT6")) %>%
+  arrange(comparison, T_retained_pct) %>%
+  transmute(
+    Comparison = recode_tp(comparison),
+    Feature = feature,
+    `T_ref` = sprintf("%.2f", T_ref),
+    `median T` = sprintf("%.2f", median_T),
+    `T retained %` = sprintf("%.1f", T_retained_pct),
+    `% draws sig.` = sprintf("%.1f", pct_sig)
+  ) %>%
+  kt(align = "llrrrr") %>%
+  kableExtra::kable_styling(latex_options = "scale_down")
+```
+
+These are the most attenuated features in the whole panel, retaining 83--94% of their statistic, which is expected, since the serum-milk comparisons span the widest plate range and therefore receive the strongest rarefaction. They nevertheless retain the large majority of their effect and never approach the significance boundary. The headline claim that *Lactobacillales* and *S. aureus* specificities are selectively enriched in milk relative to serum is the strongest single effect in the panel and is essentially unmoved by removing the plate technical excess.
+
+\clearpage
+
+# Software and reproducibility
+
+Analyses were performed in R using the study's PhIP-Seq toolchain (`phiper` 0.4.2 and `phiperio`), with `dplyr`/`tidyr`/`readr`/`tibble` for data manipulation, DuckDB for out-of-core querying of the count and enrichment tables, `lme4` for the partial-pooling anchor model, `future`/`future.apply` for parallel DELTA re-estimation, `rstatix`/`ggpubr` for pairwise significance testing and annotation, and `ggplot2` (with `ggrepel`, `plotly`, and the project theme) for figures. Random seeds were fixed for the rarefaction and permutation procedures (`SEED` = 20260718). Anchor payloads and diagnostics were written to `data/review_batch/` and `review/batch_effects/`; anchor-correction and rarefaction outputs to `review/batch_effects/rarefaction/`.
+
+```{r}
+#| label: tbl-scripts
+#| tbl-cap: "Scripts implementing the analyses in this document."
+tibble::tribble(
+  ~Script, ~Role,
+  "R/33-review-batch-effects.R", "Anchor retrieval, import, diagnostics",
+  "R/34-delta-rarefaction-validation.R", "Anchor index, rarefaction, DELTA re-estimation, summary figure",
+  "R/35-anchor-technical-correction.R", "Anchor index, technical differential of richness ratios"
+) %>%
+  kt() %>%
+  kableExtra::kable_styling(latex_options = "scale_down")
+```
+
+```{r}
+#| label: sessioninfo
+#| output: asis
+cat("\\footnotesize\n\nRendered ", format(Sys.time(), "%Y-%m-%d %H:%M"),
+    " with ", R.version.string, ".\n\n\\normalsize\n", sep = "")
+```

@@ -374,7 +374,7 @@ p_heatmap <- ggplot(hm_long, aes(x = panel, y = feature, fill = value)) +
     panel.border     = element_rect(color = "grey40", fill = NA)
   ) +
   labs(
-    title    = "T_obs_stand heatmap — kid serum vs mom milk (Ward clustering)",
+    title    = "T_obs_stand heatmap: kid serum vs mom milk (Ward clustering)",
     subtitle = paste0(
       "Union significant features (p_perm < ", sig_thr, ", n = ", nrow(hm_df), "); ",
       "mom milk sign reversed; features ordered by ward.D2"

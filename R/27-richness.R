@@ -79,7 +79,7 @@ ps <- left_join(
 )
 
 # ==============================================================================
-# A) Alpha-diversity tables — big_group × timepoint_recoded
+# A) Alpha-diversity tables: big_group × timepoint_recoded
 # ==============================================================================
 time_alpha <- compute_alpha_diversity(
   ps,
@@ -95,7 +95,7 @@ purrr::iwalk(time_alpha, function(df, nm) {
 })
 
 # ==============================================================================
-# B) Enrichment plot — big_group × timepoint_recoded (full dataset)
+# B) Enrichment plot: big_group × timepoint_recoded (full dataset)
 # ==============================================================================
 .group_map <- c(kid_serum = "I", mom_serum = "M", mom_milk = "MB")
 .time_map  <- c(

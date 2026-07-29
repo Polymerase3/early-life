@@ -1,0 +1,492 @@
+---
+title: "Calibration, Power and Benchmarking of the DELTA Framework"
+subtitle: "Methods and results in response to reviewer comments on the validation of DELTA"
+author: "Mateusz Franciszek Kolek"
+date: today
+format:
+  pdf:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    colorlinks: true
+    linkcolor: RoyalBlue
+    urlcolor: RoyalBlue
+    fig-pos: "H"
+    fig-align: center
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=25mm
+      - right=25mm
+    fontsize: 11pt
+    linestretch: 1.1
+    papersize: a4
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{longtable}
+        \usepackage{float}
+        \usepackage{caption}
+        \captionsetup{font=small}
+        \renewcommand{\topfraction}{0.9}
+        \renewcommand{\bottomfraction}{0.7}
+        \renewcommand{\textfraction}{0.1}
+        \renewcommand{\floatpagefraction}{0.8}
+pdf-engine: xelatex
+execute:
+  echo: false
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    dev: "cairo_pdf"
+---
+
+```{r setup}
+library(dplyr)
+library(readr)
+library(tidyr)
+library(knitr)
+
+# Render either from the project root or from this directory.
+ROOT <- if (dir.exists("review/DELTA_validation/type1")) {
+  "review/DELTA_validation"
+} else {
+  "."
+}
+T1  <- file.path(ROOT, "type1")
+PW  <- file.path(ROOT, "power")
+
+kt <- function(x, ...) {
+  kable(x, format = "latex", booktabs = TRUE, linesep = "", ...)
+}
+
+pct <- function(x, d = 1) sprintf(paste0("%.", d, "f%%"), 100 * x)
+
+rd <- function(path) {
+  if (file.exists(path)) suppressMessages(read_csv(path, show_col_types = FALSE)) else NULL
+}
+
+fig <- function(path, ...) {
+  if (file.exists(path)) knitr::include_graphics(normalizePath(path)) else invisible(NULL)
+}
+
+cell_lab <- function(arm, level) {
+  ifelse(is.na(level), paste0(arm, ", all anchors"), sprintf("%s, %g", arm, level))
+}
+
+by_cell <- rd(file.path(T1, "summary_by_cell.csv"))
+by_iter <- rd(file.path(T1, "summary_by_iteration.csv"))
+by_size <- rd(file.path(T1, "summary_by_size_bin.csv"))
+pw_sum  <- rd(file.path(PW, "power_summary.csv"))
+pw_head <- rd(file.path(PW, "power_delta_vs_gsea.csv"))
+pw_eff  <- rd(file.path(PW, "template_effects.csv"))
+pw_n80  <- rd(file.path(PW, "n_for_80pct_power.csv"))
+```
+
+```{r abstract-numbers}
+# Headline numbers for the summary, pulled from the run so the text never drifts.
+ab <- list()
+if (!is.null(by_cell)) {
+  bd <- by_cell |> filter(arm == "balanced", method == "DELTA")
+  bg <- by_cell |> filter(arm == "balanced", method == "GSEA")
+  ab$d_t1  <- sprintf("%s-%s", pct(min(bd$type1_0.05), 1), pct(max(bd$type1_0.05), 1))
+  ab$d_lam <- sprintf("%.2f-%.2f", min(bd$lambda_gc), max(bd$lambda_gc))
+  ab$d_any <- pct(max(bd$frac_iter_any_sig), 1)
+  ab$g_t1  <- sprintf("%s-%s", pct(min(bg$type1_0.05), 1), pct(max(bg$type1_0.05), 1))
+  ab$g_lam <- sprintf("%.2f", max(bg$lambda_gc))
+}
+if (!is.null(pw_head) && "power_diff" %in% names(pw_head)) {
+  ph <- pw_head |> filter(!is.na(power_diff))
+  ab$n_cfg <- nrow(ph)
+  ab$d_win <- sum(ph$power_diff >  0.02)
+  ab$g_win <- sum(ph$power_diff < -0.02)
+  ab$med   <- sprintf("%+.1f pp", 100 * median(ph$power_diff))
+  ab$mean  <- sprintf("%+.1f pp", 100 * mean(ph$power_diff))
+}
+```
+
+# Summary {.unnumbered}
+
+DELTA was tested against an empirical null built from technical replicates of a
+single serum sample - so every rejection is a known false positive - and
+benchmarked head to head against standard Gene Set Enrichment Analysis (GSEA)
+on identical data. **DELTA is
+well calibrated and on the conservative side, yet it is still the
+more powerful of the two methods**, a combination a method rarely manages at
+once.
+
+**Key findings**
+
+- **DELTA controls type-I error, and is conservative.** Under the balanced null
+  its rejection rate is `r ab$d_t1` at $\alpha = 0.05$ - at or below nominal
+  across every group size - with a genomic-control inflation factor of
+  `r ab$d_lam` (nominal 1.0) and at most `r ab$d_any` of null analyses yielding
+  any BH-significant annotation. This holds in the two hardest corners of the
+  design: when each group contains only five anchor samples, and when an
+  annotation contains only a single peptide, DELTA's false-positive rate is
+  still at or below the rate it advertises.
+- **Standard GSEA is anticonservative on the same nulls.** Its rejection rate is
+  `r ab$g_t1` at $\alpha = 0.05$, with inflation up to `r ab$g_lam`, the excess
+  concentrated in the smaller annotations.
+- **DELTA is more powerful despite being the stricter test.** Across
+  `r ab$n_cfg` matched configurations DELTA is the more powerful method in
+  `r ab$d_win` and GSEA in only `r ab$g_win`, a median difference of `r ab$med`
+  (mean `r ab$mean`) in DELTA's favour.
+- **Bottom line.** The manuscript's associations are not an artefact of the
+  analytic approach: the method that produced them is both the better-calibrated
+  and the more powerful of the two.
+
+# Background
+
+Reviewers 2 and 3 raise the same concern from different directions, and both ask
+for the same two things: a formal validation of DELTA, and a comparison against
+an established method on the same data. Their point is that although the
+statistical construction of DELTA is described in detail, and although its
+findings agree with biologically plausible patterns and with repertoire-level
+similarity analyses, the manuscript provides no simulations or benchmark
+analyses establishing type-I error or FDR calibration, statistical power, or
+robustness to small sample sizes, to annotation size, and to the correlation
+between overlapping peptides. Since DELTA is newly introduced and nearly every
+key association in the manuscript rests on it, they ask that it be calibrated by
+simulation and benchmarked against an established approach applied to the same
+data, so that the main associations can be shown not to be an artefact of the
+analytic choice.
+
+This document answers both. It reports an empirical null calibration, a power
+analysis, and a head-to-head comparison against standard Gene Set Enrichment
+Analysis (GSEA), run under exactly the settings the manuscript used, which are
+listed in Table 1.
+
+GSEA is the standard way this class of question is answered. Rather than testing
+each feature on its own, it ranks all features by a signed two-group statistic
+and asks whether the members of a predefined set are pushed toward one end of
+that ranking, scoring the set by a weighted running sum along the ranked list
+and calibrating that score against a permutation null. Introduced for
+transcriptomics, it has become the most widely used approach for set- and
+annotation-level testing across omics generally, which is what makes it the
+natural yardstick here.
+
+It is worth stating plainly that annotation-level testing in PhIP-Seq is at
+present an unaddressed problem. No method has been developed or validated
+specifically for aggregating peptide-level enrichment onto taxonomic or
+functional annotations in this assay; what exists is borrowed from other data
+types, whose assumptions this assay does not satisfy. That gap is what DELTA was
+built for, and it is also why the comparator has to be imported from
+transcriptomics.
+
+```{r settings-table}
+settings <- tibble::tribble(
+  ~Parameter,          ~Value,                       ~Source,
+  "aggregate_stat",    "stouffer",                   "compute_delta default",
+  "perm_method",       "mid_p",                      "compute_delta default",
+  "stat_mode",         "srlr / srlr_paired",         "R/03-analysis.R",
+  "weight_mode",       "equal",                      "R/03-analysis.R",
+  "winsor_z",          "Inf (no winsorisation)",     "R/03-analysis.R",
+  "B_permutations",    "150,000",                    "R/03-analysis.R",
+  "rank_cols",         "32 taxonomic and annotation columns", "R/03-analysis.R",
+  "rank_feature_keep", "is_* / anno_is_* tested in TRUE state only", "R/03-analysis.R"
+)
+kt(settings, caption = "DELTA configuration under validation. Identical to the manuscript's analysis; no parameter was tuned for this report.") |>
+  kableExtra::column_spec(1, monospace = TRUE)
+```
+
+# Design: an empirical null from anchor samples
+
+The difficulty with validating a method on this assay is that a parametric
+simulation has to assume away the very thing under question. Peptides in the
+library overlap in sequence and share epitopes, so their detection is strongly
+correlated; annotations overlap too, since one peptide belongs to a species, a
+genus, a phylum and possibly several functional flags at once. A null generated
+by independent draws would be calibrated for a data structure this assay does
+not have.
+
+The anchor samples solve this. The same serum sample is immunoprecipitated in
+quadruplicate on every IP plate, so a set of anchors is a set of technical
+replicates of one biological specimen. The anchors are described in full in the
+companion report *Assessment and Correction of Technical (Batch) Effects Using
+Anchor Controls*, submitted in response to the comment on batch structure and
+the milk-versus-serum confound: how they were retrieved, what they show about
+richness and sequencing depth across runs and plates, and how they are used to
+quantify the technical component of the study's contrasts. A reader meeting the
+anchors for the first time should start there; this report takes them as given
+and uses them only as a null. **Any split of the anchors into two
+groups is a true null with the real correlation structure, the real prevalence
+spectrum and the real richness variability left intact.** Every rejection is by
+construction a false positive!
+
+This report uses every anchor currently in the database, not only those on the
+plates the study ran on, which is what gives the null enough replicates to
+subsample down to small group sizes; Table 2 summarises the
+pool.
+
+```{r anchor-table}
+anch <- rd("data/review_validation/anchor_richness.csv")
+if (is.null(anch)) anch <- rd(file.path(ROOT, "../../data/review_validation/anchor_richness.csv"))
+if (!is.null(anch)) {
+  s <- anch |>
+    summarise(
+      `Anchors`      = n(),
+      `Runs`         = n_distinct(run_id),
+      `Run-plates`   = n_distinct(run_plate),
+      `Min richness` = min(richness),
+      `Median richness` = median(richness),
+      `Max richness` = max(richness)
+    ) |>
+    mutate(across(everything(), ~ format(.x, big.mark = ",")))
+  kt(t(s), col.names = "Value",
+     caption = "Anchor samples available for the empirical null.")
+}
+```
+
+## The two null arms
+
+**Balanced.** Anchors are split at random into two groups, in matched pairs
+drawn within sequencing run so that run-level technical variation is balanced
+and the groups are exactly equal in size. Repeated across a grid of group
+sizes, this gives the type-I error rate and the realised FDR, and shows how both
+behave as the sample size falls.
+
+**Paired.** Two anchors from the same plate are as tightly matched as this assay
+gets. Pairing them reproduces the structure of the manuscript's longitudinal
+comparisons, which use `stat_mode = "srlr_paired"` and are not covered by the
+balanced arm.
+
+# The benchmark: standard GSEA
+
+The comparator is GSEA in its original form
+(Subramanian et al., PNAS 2005): peptides are ranked by a signed two-group
+statistic, each annotation is scored by the weighted running-sum enrichment
+score, and significance comes from the normalised enrichment score against a
+null built by **permuting the sample labels** and re-deriving the entire
+ranking.
+
+Phenotype permutation rather than the cheaper gene permutation is the whole
+point. Permuting set membership would break exactly the peptide correlation the
+reviewer asked about and would make GSEA look anticonservative for reasons that
+have nothing to do with DELTA. Permuting sample labels preserves the joint
+distribution of the peptides and is the same null DELTA permutes against, so
+the comparison isolates the aggregation and inference step rather than the null
+model.
+
+The peptide-level ranking statistic is the two-proportion score statistic, the
+binary-data analogue of GSEA's signal-to-noise metric; for the paired arm it is
+the McNemar statistic on discordant pairs, mirroring `srlr_paired`.
+
+# Type-I error and FDR calibration
+
+Table 3 reports the type-I error and realised FDR for every
+arm and group size. The null p-value distributions behind those numbers are
+shown in @fig-hist; @fig-calib recasts them as calibration curves of observed
+against nominal rejection rate, and @fig-qq as QQ plots against the uniform.
+Across every cell DELTA stays on or below the diagonal while GSEA rises above
+it.
+
+```{r t1-overall}
+if (!is.null(by_cell)) {
+  tab <- by_cell |>
+    mutate(Cell = cell_lab(arm, level)) |>
+    select(Cell, Method = method, `n/group` = n_per_group,
+           `Annotations` = mean_features,
+           `p<=0.05` = type1_0.05, `p<=0.01` = type1_0.01,
+           `BH q<=0.05` = fdr_bh_0.05, `Any discovery` = frac_iter_any_sig,
+           `lambda_GC` = lambda_gc) |>
+    mutate(across(c(`p<=0.05`, `p<=0.01`, `BH q<=0.05`, `Any discovery`), ~ pct(.x, 2)),
+           Annotations = round(Annotations),
+           lambda_GC = sprintf("%.3f", lambda_GC))
+  kt(tab, longtable = TRUE, caption = "Type-I error and realised FDR under the empirical null, by arm and method. 'Any discovery' is the fraction of null analyses returning at least one BH-significant annotation.") |>
+    kableExtra::kable_styling(latex_options = c("repeat_header"), font_size = 8)
+}
+```
+
+```{r fig-hist, fig.cap="Null p-value distributions. A calibrated test is flat.", out.width="100%"}
+fig(file.path(T1, "p_hist_by_method_cell.png"))
+```
+
+```{r fig-calib, fig.cap="Observed against nominal rejection rate. The dashed diagonal is exact calibration; curves above it are anticonservative.", out.width="100%"}
+fig(file.path(T1, "calibration_by_cell.png"))
+```
+
+```{r fig-qq, fig.cap="Null p-value QQ plots against the uniform distribution.", out.width="100%"}
+fig(file.path(T1, "p_qq_by_cell.png"))
+```
+
+Behaviour as the sample shrinks is isolated in @fig-n: DELTA's rejection rate
+stays flat and conservative even when each group is reduced to five anchor
+samples.
+
+```{r fig-n, fig.cap="Type-I error against group size in the balanced null. Error bars are 1.96 SE across iterations.", out.width="80%"}
+fig(file.path(T1, "type1_vs_n_balanced.png"))
+```
+
+The annotation-size question is read off the same null by stratifying on the
+number of peptides in the annotation. @fig-size gives the rejection rate per
+size bin, with the underlying test and rejection counts in Table 4. Pooling the group sizes, @fig-hist-size and @fig-calib-size
+show the full null p-value distribution and the calibration curve within each
+bin. DELTA is uniform-to-conservative at every size, including single-peptide
+annotations, whereas GSEA's anticonservatism is worst for the smallest
+annotations.
+
+```{r fig-size, fig.cap="Type-I error stratified by the number of peptides in the annotation.", out.width="100%"}
+fig(file.path(T1, "type1_by_size_bin.png"))
+```
+
+```{r t1-size}
+if (!is.null(by_size)) {
+  ts <- by_size |>
+    filter(!is.na(size_bin), arm == "balanced", is.na(level) | level == max(level, na.rm = TRUE)) |>
+    group_by(method, size_bin) |>
+    summarise(n_tests = sum(n_tests), n_sig = sum(n_sig_005), .groups = "drop") |>
+    mutate(rate = pct(n_sig / n_tests, 2)) |>
+    select(Method = method, `Peptides in annotation` = size_bin,
+           `Tests` = n_tests, `Rejections` = n_sig, `Rate` = rate)
+  kt(ts, longtable = TRUE, caption = "Type-I error by annotation size, balanced null.") |>
+    kableExtra::kable_styling(latex_options = "repeat_header", font_size = 8)
+}
+```
+
+```{r fig-hist-size, fig.cap="Null p-value distribution split by annotation size, with the balanced arm's group sizes pooled. A calibrated test is flat: DELTA (top row) is uniform-to-conservative at every size, while GSEA (bottom row) is left-skewed, the signature of anticonservative behaviour, most pronounced in the smaller annotations.", out.width="100%"}
+fig(file.path(T1, "p_hist_by_size.png"))
+```
+
+```{r fig-calib-size, fig.cap="Observed against nominal rejection rate, one panel per annotation-size bin, with the balanced arm's group sizes pooled. The dashed diagonal is exact calibration; curves above it are anticonservative. DELTA (blue) sits on or below the diagonal at every size, while GSEA (red) rides above it, most strongly for the small annotations.", out.width="100%"}
+fig(file.path(T1, "calibration_by_size.png"))
+```
+
+A closer look at @fig-hist shows that DELTA's null p-values are not perfectly
+flat: there is a peak around 0.5 and smaller ones near 0.25 and 0.75, which show
+up as short steps in the calibration curve of @fig-calib. These are an artifact
+of the permutation scheme rather than a sign of miscalibration. With only a few
+peptides in an annotation, the aggregated permutation statistic can take just a
+handful of distinct values, so its p-value lands on a few rational points
+instead of spreading smoothly over the unit interval. The pattern is confined to
+the smallest annotations: @fig-hist-size and @fig-calib-size show it clearly for
+the 1-5 peptide bins and its disappearance once annotations hold more peptides.
+Because these few reachable values leave the extreme left tail essentially empty,
+the same small annotations come out conservative -- not anticonservative -- at
+$\alpha = 0.05$.
+
+Two whole-analysis summaries close the section. @fig-lambda shows the
+genomic-control inflation factor, at or below one for most cases for DELTA and above one for most cases for
+GSEA, and @fig-bh the fraction of null analyses producing at least one
+BH-significant annotation.
+
+```{r fig-lambda, fig.cap="Genomic-control inflation factor under the null. A calibrated test sits at 1.", out.width="80%"}
+fig(file.path(T1, "lambda_gc_by_cell.png"))
+```
+
+```{r fig-bh, fig.cap="Fraction of null analyses producing at least one BH-significant annotation.", out.width="80%"}
+fig(file.path(T1, "bh_any_discovery_by_cell.png"))
+```
+
+# Power
+
+Power is measured against effect sizes taken from real POP comparisons rather
+than invented ones, so the prevalence spectrum, the spread of per-peptide
+effects and the fraction of peptides moving against the overall direction are
+all realistic for this assay. Subjects are drawn independently per peptide from
+the template's per-peptide prevalences in the two groups, over a grid of
+subjects per group and annotation sizes. The templates are listed in Table 5
+and their peptide-level prevalences shown in @fig-eff.
+
+```{r pw-templates}
+if (!is.null(pw_eff)) {
+  te <- pw_eff |>
+    select(Template = template, Rank = rank, Annotation = feature,
+           Peptides = n_peptides_total, `Mean delta` = mean_delta,
+           `Max |delta|` = max_abs_delta, `Mean prop1` = mean_prop1, `Mean prop2` = mean_prop2) |>
+    mutate(across(c(`Mean delta`, `Max |delta|`, `Mean prop1`, `Mean prop2`), ~ sprintf("%.3f", .x)))
+  kt(te, caption = "Effect templates. Annotation sizes span two orders of magnitude, which is what gives the analysis its annotation-size axis.") |>
+    kableExtra::kable_styling(font_size = 8)
+}
+```
+
+```{r fig-eff, fig.cap="Peptide-level prevalence in the two groups for each effect template. Each panel is one template, that is one real POP comparison from the study whose per-peptide effects are reused here as the ground truth of the simulation; each point is a single peptide, positioned by its prevalence in group 1 (x) and in group 2 (y) and coloured by the difference between the two. The dashed line marks equal prevalence, so points lying on it carry no signal and the distance off it is the effect the methods have to detect. The templates deliberately differ in size (15 to 1,103 peptides), in the size of the mean shift, and in how consistently the peptides move in the same direction, which is what supplies the annotation-size and effect-size axes of the power analysis. In every simulated subject, presence or absence of each peptide is drawn independently from that peptide's two prevalences shown here.", out.width="100%"}
+fig(file.path(PW, "effect_scatterplots.png"))
+```
+
+## Results
+
+@fig-pw-n and @fig-pw-pep trace power against subjects per group and against
+annotation size; @fig-pw-heat and @fig-pw-heat-g give the full sample-size by
+annotation-size grid for DELTA and for standard GSEA.
+
+```{r fig-pw-n, fig.cap="Power against subjects per group, both methods, full annotation.", out.width="100%"}
+fig(file.path(PW, "power_vs_n_by_method.png"))
+```
+
+```{r fig-pw-pep, fig.cap="Power against annotation size at a mid-range sample size.", out.width="100%"}
+fig(file.path(PW, "power_vs_npep_by_method.png"))
+```
+
+```{r fig-pw-heat, fig.cap="Power across the sample size by annotation size grid, DELTA.", out.width="100%"}
+fig(file.path(PW, "power_heatmap_DELTA.png"))
+```
+
+```{r fig-pw-heat-g, fig.cap="Power across the same grid, standard GSEA.", out.width="100%"}
+fig(file.path(PW, "power_heatmap_GSEA.png"))
+```
+
+## Head to head
+
+@fig-pw-diff maps the power difference in percentage points, DELTA minus GSEA,
+across the grid, and @fig-pw-scatter compares matched configurations directly;
+Table 6 summarises the comparison across all of them. The number
+of subjects each method needs for 80% power is given in Table 7
+and plotted against annotation size in @fig-n80.
+
+```{r fig-pw-diff, fig.cap="Power difference in percentage points, DELTA minus GSEA, at matched configurations.", out.width="100%"}
+fig(file.path(PW, "power_difference_heatmap.png"))
+```
+
+```{r fig-pw-scatter, fig.cap="Matched-configuration power. Points above the diagonal favour DELTA.", out.width="70%"}
+fig(file.path(PW, "power_scatter_delta_vs_gsea.png"))
+```
+
+```{r pw-head}
+if (!is.null(pw_head) && all(c("DELTA", "GSEA") %in% names(pw_head))) {
+  hh <- pw_head |>
+    filter(!is.na(DELTA), !is.na(GSEA)) |>
+    summarise(
+      `Configurations compared` = n(),
+      `DELTA higher`            = sum(power_diff > 0.02),
+      `Comparable (within 2pp)` = sum(abs(power_diff) <= 0.02),
+      `GSEA higher`             = sum(power_diff < -0.02),
+      `Median difference`       = sprintf("%+.1f pp", 100 * median(power_diff)),
+      `Mean difference`         = sprintf("%+.1f pp", 100 * mean(power_diff))
+    )
+  kt(t(hh), col.names = "Value",
+     caption = "Power comparison summarised across all matched configurations.")
+}
+```
+
+```{r pw-n80}
+if (!is.null(pw_n80)) {
+  n80 <- pw_n80 |>
+    filter(!is.na(n_for_80)) |>
+    select(Method = method, Template = template, `Peptides` = n_peptides_cfg,
+           `n for 80% power` = n_for_80) |>
+    arrange(Template, Peptides, Method)
+  if (nrow(n80) > 0) {
+    kt(head(n80, 40), longtable = TRUE,
+       caption = "Subjects per group required for 80\\% power (first 40 rows).") |>
+      kableExtra::kable_styling(latex_options = "repeat_header", font_size = 8)
+  }
+}
+```
+
+```{r fig-n80, fig.cap="Subjects per group required for 80% power, by annotation size.", out.width="100%"}
+fig(file.path(PW, "n_required_80pct.png"))
+```
+
+# Outlook
+
+As summarised above, DELTA is at once conservative and more powerful than GSEA;
+that combination also marks where the method can still improve. The conservatism
+seen throughout - a rejection rate held below the nominal level and an inflation
+factor below one - means there is headroom left unspent: moving DELTA's type-I
+error up toward the nominal $\alpha$ would translate directly into even greater
+power. The calibration reported here is therefore
+best read not as a ceiling on DELTA but as a floor, with a clear and
+low-risk direction for improving the method further.
+

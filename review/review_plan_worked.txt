@@ -1,0 +1,77 @@
+1. Figures:
+ * “1. The figures are generally put together very nicely. However distinguishing between the colors of very small circular data points was very difficult, especially when the colors are only slightly different in tone. An example of this is Figure 1f. It may be helpful to use some “filled” and some “open” symbols maybe to distinguish maternal and infant source samples, and then use the more distinct colors, especially to distinguish between “I_B”, “I_M3” and “I_M12”. This suggestion to reformat the symbols and colors can be applied throughout all the figures to keep a consistent scheme. “ 
+
+Mateusz, can you look into this please? Is this possible with reasomable effort?
+
+ACTION: Change color/shape coding in the scatterplots.
+
+* “3. Figure 2c. It may be good to also call out the twins and sibling samples here for comparison to these call-outs in Figure 2a and Figure 2b.” 
+
+Mateusz, easy to do?
+
+ACTION: Highlight siblings/twins in 2c.
+
+* “7. Are there differences in maternal-infant antibody trajectory in male vs female infants?” 
+Here, scatter plots showing that there is no difference. 
+Plus: number both panel a and panel b consecutively (add the numbering to b).
+
+ACTION: Remove smoking from scatterplots figure. Add sex.
+
+
+* “12. Methods and figures: some central results (the 3D embedding, the full stability heatmaps, complete dynamic-antigen tables) may only be accessible via Shiny application. The main figures should stand on their own for a reader.” 
+
+We actually thought that the 2D versions were sufficient representations, the 3D ones are optional and just inherently represent the findings more visually pleasing. With the tables, there is just not enough space in the main MS, and adding them as supporting tables in csv. also is cumbersome. We have tried to tone down this extra and make clear that these are just optional.  We have now also added a presentaiton of the 3D in supporting figure X. Tables now added as csv in supplements. 
+
+ACTION: paste 3d embeddings as supporting figures?
+
+
+* 1e --> Breast milk samples continuous time
+
+
+2. Batch effects:
+* “The overall approach is logical and the antigen breadth and cohort depth are real strengths. However, the batch structure is a substantive concern that is currently under-addressed in the main text. From Supplementary Fig. 5a, samples were processed across three sequencing runs (R25, R26, R27; up to four 96-well IP plates each, 80 samples + 16 controls per plate). Serum (infant and maternal) is distributed across R25, R26 and R27-P01, whereas maternal milk is concentrated almost entirely in R27 (plates P02–P04), with only a small subset in R26-P03. Run R27 also shows the highest richness/IP efficiency (Supp Fig. 5c–e). Compartment (milk vs serum) is therefore nearly confounded with sequencing run, and this confound cascades precisely on one of the headline novel claims; the selective enrichment of certain specificities (e.g. Lactobacillus spp., S. aureus) in milk relative to serum (Fig. 3e). The authors do indeed disclose this, select Kulczynski distance specifically to reduce richness-driven gradients, and note that the small R26 milk subset also shows elevated richness; but that within-run control rests on a handful of samples (n = 7-9) and is underpowered to carry the interpretive weight placed on it. In its current state, the cross-compartment selectivity result cannot be cleanly separated from batch/IP-efficiency.” 
+
+ACTION: batch effects plots, but only using the anchor samples! When this shit does not work out, then do an experiment with Melanie. Then PCOA/Beta diversity
+
+* 5. Abstract and Results, repertoire size: the number of enriched peptides falls from roughly 1,000 at birth to about 556 by M12, and several conclusions rest on declining counts. It’s important to confirm that sequencing depth, input IgG quantity, and library coverage are comparable across timepoints - lower richness could be a depth artifact as much as a biological signal. Supplementary Fig. 5 and Fig. 7 are reassuring but the main text should state this directly and explain why it matters.” 
+
+R2 also had a remark towards such potential  technical effects (see XXXX, page XXX). In short, we run these assays on liquid handling robots, with standardized input IgG (2 µg, measured by ELISA for every sample), as well as one identical batch of phages with identical coverage. The experimental robustness is also confirmed by “anchor” samples – the same serum sample measured on a every 96 plate in quadruplicates, which did not show any batch effects (new supporting figure X).  
+
+ACTION: Specifically check coverage/sequencing depth between the plates 
+
+
+
+3. Milk pooling:
+* “One data-handling choice needs stronger justification and better explanation. From line 491, milk samples were pooled to increase sample size (BM_W2+BM_M1, n=8; BM_M2+BM_M3, n=7); a pooled specimen is not an independent biological observation and alters the meaning of the M1/M3 timepoints. These should not be counted toward analytic n without caveat, and any analyses including them should be shown with and without. If this is not what this statement meant, then clarifying this would be important. “ 
+* “4. Justify or better explain the handling of pooled milk samples and the exclusion of the M12 milk timepoint. Clarify whether nearby specimens were physically pooled or whether adjacent collection timepoints were combined analytically. Show the principal milk-related results with and without these pooled or grouped specimens. The rationale for excluding M12 milk samples because of “high stability and low power” should also be clarified, as this may otherwise appear data-dependent.” 
+
+ACTION: prepare plots which were done for milk, also without the pooling. Justify the low power and no differences when pooled
+
+
+
+
+
+4. Sample size claims:
+
+ACTION: I would therefore ask the authors to report the relevant analytic sample size, together with the batch-related caveat, in the main text alongside each corresponding claim.
+
+
+
+5. DELTA validation:
+* “DELTA is presented as a new method. Although the statistical construction of DELTA is described in detail and its findings are supported by several biologically plausible patterns and by broad agreement with repertoire-level similarity analyses, the manuscript does not appear to provide a formal validation of the method. In particular, there are no simulations or benchmark analyses demonstrating type-I error or FDR calibration, statistical power, or robustness to unequal repertoire richness, small sample sizes, annotation size and overlapping peptide correlations. Given that DELTA is newly introduced and serves as the primary inferential framework for many annotation-level conclusions, such validation would substantially strengthen the manuscript.”
+
+* “7. Results, DELTA framework: Primary analysis applies a new method that has not (as far as I can tell) been independently validated or peer reviewed. Given that nearly every key association depends on it, the results need some simulation-based calibration (type I error under the null, power, and so forth), and the authors should benchmark it against an established approach to the same data to show main associations are robust to analytic approach. “ 
+
+ACTION: use report i already generated. Validate DELTA with maxmean/GSEA
+
+
+6. Refine/Fix the repo:
+* “The accompanying code would benefit from clarification and correction. Most importantly, in R/10-fdr.R, DELTA tests are deduplicated using: distinct(T_obs, m_eff, .keep_all = TRUE) and adjusted values are joined back using: by = c("T_obs", "m_eff") These fields do not uniquely identify an annotation-level hypothesis, so distinct annotations with identical statistics may be collapsed or assigned the same q-value. The authors should repeat the correction using explicit comparison and annotation identifiers and report whether any significant results change. 
+ 
+There are also reproducibility issues: R/03-analysis.R sources R/zzz.R, although the repository contains R/26-zzz.R; its output path does not match the default input path in R/10-fdr.R; and the milk-versus-serum DELTA analysis does not appear to adjust directly for run or plate.” 
+
+
+7: FDR control: 
+* “8. Results and Methods, multiple testing: you apply Benjamini-Hochberg within each of roughly 185 comparisons treated as a separate family, with reporting at q < 0.10. This controls the false discovery rate within a comparison but not /across/ the study – I’m concerned that metadata associations (siblings, delivery mode, smoking) are vulnerable to false positives. This does not need to be the primary analysis, but it would be helpful to present results using study-wide correction. Please also justify the decision to discuss delivery mode at length after acknowledging it does not survive correction.” 
+
+ACTION: simulate study-wide vs. family wide.

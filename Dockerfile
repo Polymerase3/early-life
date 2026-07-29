@@ -30,6 +30,11 @@ RUN mkdir -p /usr/local/share/fonts/truetype/montserrat \
   && wget -O /usr/local/share/fonts/truetype/montserrat/Montserrat-VF.ttf "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf" \
   && fc-cache -f
 
+# This image installs phiper 0.2.6 only, which covers the main pipeline
+# (R/01-32). The review and DELTA validation scripts (R/33 onwards) were written
+# against phiper 0.4.2 and will not run here; 0.4.2 removed exports that R/01-32
+# depend on, so the two cannot share one library. See README.md ("Install phiper
+# -- two versions, by design") for running those scripts.
 COPY phiper_0.2.6.tar.gz /tmp/phiper_0.2.6.tar.gz
 
 RUN R -q -e "install.packages(c('rlang','ggplot2','Cairo','openxlsx','dplyr','purrr','locfdr','withr','future','future.apply','plotly','htmlwidgets','tibble','duckdb','chk','dbplyr','vegan','RcppParallel','Rtsne'), repos='https://cloud.r-project.org')" \
