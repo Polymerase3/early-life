@@ -452,9 +452,8 @@ set.seed(14082025)
 
 ## create phip_data PREDICTS; MAY BLOW UP YOUR RAM IF YOU HAVE LOWER THAN 64GB
 withr::with_preserve_seed({
-  ps1 <- phip_convert(
+  ps1 <- convert_standard(
     data_long_path = "peptides_joined.parquet",
-    backend = "duckdb",
     peptide_library = TRUE,
     subject_id = "SUBJECTID",
     sample_id = "sample_id",
