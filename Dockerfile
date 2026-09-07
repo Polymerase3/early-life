@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libzip-dev \
     gfortran \
     libgsl-dev \
+    libnode-dev \
     fonts-dejavu \
     xz-utils \
     fontconfig \
@@ -37,8 +38,12 @@ RUN mkdir -p /usr/local/share/fonts/truetype/montserrat \
 # -- two versions, by design") for running those scripts.
 COPY phiper_0.2.6.tar.gz /tmp/phiper_0.2.6.tar.gz
 
-RUN R -q -e "install.packages(c('rlang','ggplot2','Cairo','openxlsx','dplyr','purrr','locfdr','withr','future','future.apply','plotly','htmlwidgets','tibble','duckdb','chk','dbplyr','vegan','RcppParallel','Rtsne'), repos='https://cloud.r-project.org')" \
-  && R -q -e "install.packages('/tmp/phiper_0.2.6.tar.gz', repos=NULL, type='source')"
+# The package list is what the main pipeline actually loads. tools/check_scripts.R
+# checks it against the scripts, so a library() call added to R/01-32 without a
+# matching entry here fails CI rather than the image.
+RUN R -q -e "install.packages(c('arrow','Cairo','chk','data.table','DBI','dbplyr','digest','dplyr','duckdb','emmeans','forcats','future','future.apply','ggalluvial','ggbreak','ggnewscale','ggplot2','ggpubr','ggrepel','ggsignif','htmlwidgets','knitr','lme4','locfdr','magrittr','openxlsx','pak','patchwork','plotly','png','purrr','randomcoloR','RColorBrewer','rlang','readr','readxl','remotes','reshape2','rstatix','Rtsne','RcppParallel','scales','scico','showtext','stringr','sysfonts','tibble','tidyr','tidyselect','vegan','viridisLite','withr','writexl'), repos='https://cloud.r-project.org')" \
+  && R -q -e "install.packages('/tmp/phiper_0.2.6.tar.gz', repos=NULL, type='source')" \
+  && R -q -e "remotes::install_github('Polymerase3/phiperio')"
 
 WORKDIR /work
 ENTRYPOINT ["Rscript"]

@@ -8,6 +8,7 @@ suppressPackageStartupMessages({
   library(ggalluvial)
   library(ggrepel)
   library(Rtsne)
+  library(rlang)
 })
 
 # ── Config ────────────────────────────────────────────────────────────────────

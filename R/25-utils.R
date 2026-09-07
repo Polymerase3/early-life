@@ -1,3 +1,23 @@
+# Shared helpers for the analysis scripts. Every script that uses one of these
+# functions source()s this file, so it attaches what it needs itself rather than
+# relying on whatever the calling script happened to load first. The rest of the
+# file qualifies its calls with pkg::.
+
+library(phiper)    # theme_phip(), scale_*_phip(), compute_alpha_diversity()
+library(magrittr)  # %>%
+library(rlang)     # := in tidy-eval column names
+library(Matrix)    # drop0()
+
+# -------------------------------------------------------------------
+# internal: per-plot PHIP palette mapping (recycled & named)
+# -------------------------------------------------------------------
+.phip_palette_map <- function(levels_vec, palette = phip_palette) {
+  if (length(levels_vec) == 0L) {
+    return(stats::setNames(character(0), character(0)))
+  }
+  stats::setNames(rep_len(palette, length(levels_vec)), levels_vec)
+}
+
 long_to_wide_exist <- function(
     x,
     row_cols   = c("subject_id","big_group","timepoint_factor"),

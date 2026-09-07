@@ -1138,16 +1138,50 @@ adults_long <- stab_df2 %>%
   filter(!is.na(label)) %>%
   transmute(label, block = "Adults", id = subject_id, similarity)
 
+# ---------- 4b) adults (LLD baseline vs follow-up) ----------
+# CAVE: the LLD export carries a pre-filtered peptide panel (2787 peptides, all
+# present in peplib) whereas every other box here is computed over the full
+# library. The panel is prevalence-enriched, so the rare flickering peptides
+# that drag kulczynski down are absent and this box reads higher than the
+# PREDICTS ones. Not directly comparable - stated in the figure legend.
+lld_label <- "LLD 4 years"
+
+lld_wide <- readRDS("data/LLD_Phipseq.rds")
+
+# baseline <-> follow-up pairing lives in the id suffix: sample_N vs sample_N_F
+lld_mat <- as.matrix(lld_wide[, setdiff(names(lld_wide), "ID")]) == 1
+lld_base <- sub("_F$", "", lld_wide$ID)
+lld_is_f <- grepl("_F$", lld_wide$ID)
+
+lld_paired <- intersect(lld_base[!lld_is_f], lld_base[lld_is_f])
+i_base <- match(lld_paired, ifelse(lld_is_f, NA_character_, lld_base))
+i_foll <- match(paste0(lld_paired, "_F"), lld_wide$ID)
+
+lld_A <- lld_mat[i_base, , drop = FALSE]
+lld_B <- lld_mat[i_foll, , drop = FALSE]
+
+# same kulczynski as phiper: 0.5 * (a/(a+b) + a/(a+c)), a = |A∩B|
+lld_a <- rowSums(lld_A & lld_B)
+lld_b <- rowSums(lld_A & !lld_B)
+lld_c <- rowSums(!lld_A & lld_B)
+
+lld_long <- tibble(
+  label = lld_label,
+  block = "LLD",
+  id = lld_paired,
+  similarity = 0.5 * (lld_a / (lld_a + lld_b) + lld_a / (lld_a + lld_c))
+)
+
 # ---------- 5) join and axis ordering ----------
 base_order <- label_order
-label_order2 <- c(base_order, unname(time_map[c("-4", "-2", "0")]))
+label_order2 <- c(base_order, unname(time_map[c("-4", "-2", "0")]), lld_label)
 
-stab_all <- bind_rows(stab_long, adults_long) %>%
+stab_all <- bind_rows(stab_long, adults_long, lld_long) %>%
   mutate(
     label = factor(label, levels = label_order2),
     block = factor(block, levels = c(
       "Pregnancy", "Infants",
-      "Breast milk", "Adults"
+      "Breast milk", "Adults", "LLD"
     ))
   )
 
@@ -1161,7 +1195,10 @@ raw_cols10 <- c(
 # fill missing three middle colours (breast milk-ish)
 auto_fill <- c("#e0087f", "#d037de", "#9a37de")
 
-cols_full <- c(raw_cols10, auto_fill)
+# lld sits in its own block -> own colour, kept off the predicts purple ramp
+lld_col <- "#1f7a8c"
+
+cols_full <- c(raw_cols10, auto_fill, lld_col)
 stopifnot(length(cols_full) == length(label_order2))
 
 label_pal <- setNames(cols_full, label_order2)
@@ -1171,16 +1208,20 @@ adult_start <- which(levels(stab_all$label) %in%
                        unname(time_map[c("-4", "-2", "0")]))[1]
 vline_x <- adult_start - 0.5
 
+# second divider: predicts adults | lld adults
+lld_start <- which(levels(stab_all$label) == lld_label)
+vline_lld <- lld_start - 0.5
+
 p <- ggplot(stab_all, aes(
   x = label, y = similarity,
   fill = label, color = label
 )) +
   geom_boxplot(
-    width = 0.50, outlier.shape = NA, linewidth = 0.3,
+    width = 0.46, outlier.shape = NA, linewidth = 0.3,
     alpha = 0.85, color = "black"
   ) +
   geom_point(
-    position = position_jitter(width = 0.24, height = 0, seed = 1),
+    position = position_jitter(width = 0.22, height = 0, seed = 1),
     size = 0.15, alpha = 0.4, color = "black", inherit.aes = FALSE,
     data = stab_all, mapping = aes(x = label, y = similarity)
   ) +
@@ -1191,14 +1232,14 @@ p <- ggplot(stab_all, aes(
   labs(x = NULL, y = "Kulczynski similarity") +
   theme_phip() +
   theme(
-    axis.text.x = element_text(angle = 25, hjust = 1),
+    axis.text.x = element_text(angle = 35, hjust = 1),
     panel.grid.minor = element_blank(),
     panel.grid.major.x = element_blank(),
     plot.margin = margin(10, 20, 10, 10),
-    axis.text = element_text(size = 15),
+    axis.text = element_text(size = 13),
     axis.title = element_text(size = 20)
   ) +
-  geom_vline(xintercept = vline_x, linetype = "dotted") +
+  geom_vline(xintercept = c(vline_x, vline_lld), linetype = "dotted") +
   scale_y_continuous(breaks = seq(0, 1, 0.1))
 p
 
@@ -1220,7 +1261,8 @@ rng <- list(
   Pregnancy     = c(0.5, 4),
   Infants       = c(4, 7.5),
   `Breast milk` = c(7.5, 10.5),
-  Adults        = c(vline_x, length(levels(stab_all$label)) + 0.5)
+  Adults        = c(vline_x, vline_lld),
+  LLD           = c(vline_lld, length(levels(stab_all$label)) + 0.5)
 )
 
 # expand plotting area upward to show headers
@@ -1234,7 +1276,8 @@ p <- p |>
     "Breast milk", rng$`Breast milk`[1],
     rng$`Breast milk`[2], "#0072B2"
   ) |>
-  add_header("Adults", rng$Adults[1], rng$Adults[2], "#c46be8")
+  add_header("Adults", rng$Adults[1], rng$Adults[2], "#c46be8") |>
+  add_header("LLD", rng$LLD[1], rng$LLD[2], lld_col)
 
 ggsave("results/other_plots/stability_boxplot.svg", p,
        height = 16, width = 32, units = "cm", dpi = 300, bg = "white",

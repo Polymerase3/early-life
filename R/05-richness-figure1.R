@@ -4,6 +4,10 @@
 source("R/25-utils.R")
 library(phiper)
 library(phiperio)
+library(ggplot2)
+library(scales)
+library(openxlsx)
+library(magrittr)
 
 # create PHIP data object from input data with reproducible seed
 withr::with_preserve_seed({
@@ -42,8 +46,11 @@ group_time_palettes <- list(
     cols = c("#F6A1C7", "#E32877", "#8C0303")
   ),
   kid_serum = list(
+    # reviewer: I_B (0 m) and I_M3 (6 m) were nearly identical greens; the ramp
+    # now spreads in hue and lightness. Kept in sync with combo_pal in
+    # R/04-tsne-multiple-groups.R
     knots = c(0, 6, 12),
-    cols = c("#B7D68F", "#68A689", "#0f9c69")
+    cols = c("#D9F0A3", "#56A65C", "#0f9c69")
   ), # "#06402B"
   mom_milk = list(
     knots = c(0, 6, 12, 16),
@@ -179,7 +186,12 @@ p1 <- alpha_df %>%
   scale_colour_manual(
     name = "Group",
     labels = c("Kid serum", "Mom milk", "Mom serum"),
-    values = c("#68a689", "#07338c", "#8c0303")
+    values = c("#68a689", "#07338c", "#8c0303"),
+    # document the shape coding on the keys: circle / triangle / square,
+    # in the same order as the labels above
+    guide = guide_legend(
+      override.aes = list(shape = c(16, 17, 15), alpha = 1, size = 3)
+    )
   ) +
   ylim(0, 2260) +
   scale_x_continuous(breaks = seq(-8, 16, 2)) +
@@ -232,16 +244,200 @@ pts <- alpha_df$big_group %>%
   )
 
 # overlay with a separate color scale just for points
+# reviewer: mother serum as squares, breast milk as triangles, infant serum
+# keeps the circles
 p_colored <- p1 +
   ggnewscale::new_scale_color() +
   geom_point(
     data = pts,
-    aes(x = months_since_birth, y = richness, color = point_color),
+    aes(x = months_since_birth, y = richness, color = point_color,
+        shape = big_group),
     size = 1.6, alpha = 0.7, inherit.aes = FALSE, show.legend = FALSE
   ) +
-  scale_color_identity()
+  scale_color_identity() +
+  scale_shape_manual(
+    values = c(kid_serum = 16, mom_milk = 17, mom_serum = 15),
+    guide = "none"
+  )
 
 ggsave("results/other_plots/panel1d_richness_final.svg",
+       plot = p_colored,
+       height = 10,
+       width = 28, units = "cm", dpi = 300, bg = "white"
+)
+
+################################################################################
+################## SAME PANEL, EXACT BREAST MILK COLLECTION DATES ##############
+################################################################################
+# In the panel above the breast milk samples sit at their nominal timepoint
+# (W2 = 0.5, M1 = 1, M2 = 2, M3 = 3, M6 = 6, M12 = 12 months) because we have no
+# exact collection date for the serum samples, hence no shared calendar anchor.
+# We now have exact collection datetimes for the milk samples
+# (data/breastmilk_dates_collection.xlsx, sheet "breastmilk_ids": 265 of the 266
+# samples across 105 mothers; the M6 sample of subject xxxxxx carries the text
+# "NA" and stays at its nominal month, see the is.na() guard below).
+#
+# Same trick as for the serum samples: per mother, her EARLIEST dated milk sample
+# is pinned at its nominal age and every later sample is placed at that anchor
+# plus the exact elapsed time. So the spacing *within* a mother becomes exact
+# while the absolute age of her whole trajectory stays nominal -- this does not
+# turn the x axis into exact ages. months_since_birth counts 30-day months
+# (mom_serum -1.5 is exactly 45 days), so days are divided by 30 to match.
+library(dplyr)
+library(readxl)
+
+# col_types is not optional here: one cell of the datetime column holds the text
+# "NA", which makes readxl coerce the whole column to character and hand back the
+# raw Excel serial numbers as strings. Forcing "date" parses the real datetimes
+# and yields NA for that one cell (readxl warns about it, which is expected).
+bm_dates <- read_excel(
+  "data/breastmilk_dates_collection.xlsx",
+  sheet = "breastmilk_ids",
+  col_types = c("text", "text", "text", "date")
+) %>%
+  select(sample_id = phipseq_id, collection_datetime = collectiond_datetime)
+
+# subject_id + nominal month per milk sample, straight from the sample metadata
+bm_nominal <- readr::read_csv("data/sample_metadata.csv", show_col_types = FALSE) %>%
+  filter(big_group == "mom_milk") %>%
+  select(sample_id, subject_id, months_since_birth)
+
+# anchor each mother at the nominal age of her earliest dated sample
+bm_exact <- bm_nominal %>%
+  inner_join(bm_dates, by = "sample_id") %>%
+  group_by(subject_id) %>%
+  arrange(collection_datetime, .by_group = TRUE) %>%
+  mutate(
+    months_exact = first(months_since_birth) +
+      as.numeric(
+        difftime(collection_datetime, first(collection_datetime), units = "days")
+      ) / 30
+  ) %>%
+  ungroup() %>%
+  select(subject_id, months_since_birth, months_exact)
+
+# patch a COPY of the alpha table so the panel above keeps its nominal x axis.
+# only the mom_milk rows move, and only on the `big_group` element -- the
+# `big_group * timepoint_recoded` element feeds the LMM and the mean/sd summary
+# further down, which stay on nominal timepoints.
+# (subject_id, months_since_birth) is unique across all 266 milk samples.
+alpha_df_bm <- alpha_df
+alpha_df_bm$big_group <- alpha_df_bm$big_group %>%
+  left_join(bm_exact, by = c("subject_id", "months_since_birth")) %>%
+  mutate(
+    months_since_birth = ifelse(
+      big_group == "mom_milk" & !is.na(months_exact),
+      months_exact,
+      months_since_birth
+    )
+  ) %>%
+  select(-months_exact)
+
+set.seed(14082025)
+
+# identical to p1 above, only the data differ: the mom_milk GAM is refit on the
+# exact x, mom_serum and kid_serum are untouched
+p1_bm <- alpha_df_bm %>%
+  plot_alpha_diversity(
+    metric          = "richness",
+    group_col       = "big_group",
+    rank_col        = "rank",
+    filter_ranks    = "peptide_id",
+    time_col        = "months_since_birth",
+    continuous_mode = "gam",
+    gam_k           = 9,
+    ci_method       = "bootstrap",
+    ci_level        = 0.95,
+    boot_R          = 5000,
+    boot_seed       = 2137,
+    boot_progress   = TRUE,
+    ci_fill         = "grey10",
+    ci_alpha        = 0.30,
+    point_alpha     = 0.0
+  ) +
+  theme(
+    text = element_text(family = "monte", size = 20),
+    legend.position = "top",
+    legend.box = "horizontal",
+    legend.margin = margin(b = -5),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 15),
+    axis.title.y = element_text(lineheight = 0.33, hjust = 0.5),
+    plot.margin = margin(t = 7, r = 3, b = 8, l = 9)
+  ) +
+  scale_colour_manual(
+    name = "Group",
+    labels = c("Kid serum", "Mom milk", "Mom serum"),
+    values = c("#68a689", "#07338c", "#8c0303"),
+    guide = guide_legend(
+      override.aes = list(shape = c(16, 17, 15), alpha = 1, size = 3)
+    )
+  ) +
+  ylim(0, 2260) +
+  scale_x_continuous(breaks = seq(-8, 16, 2)) +
+  ylab("Number of enriched\n peptides per subject") +
+  xlab("Months since birth") +
+  geom_vline(xintercept = 4, color = "red", linewidth = 1, linetype = "dashed") +
+  annotate(
+    geom = "text", x = -5.8, y = 1900, label = "M_P12", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = -2.2, y = 2100, label = "M_P28", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = 1.4, y = 550, label = "M_B/I_B", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = 0.9, y = 2150, label = "BM_M1", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = 3, y = 2225, label = "BM_M3", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = 6, y = 2250, label = "BM_M6", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = 12, y = 2050, label = "BM_M12", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = 5.1, y = 600, label = "I_M3", size = 4,
+    family = "monte"
+  ) +
+  annotate(
+    geom = "text", x = 14.1, y = 850, label = "I_M12", size = 4,
+    family = "monte"
+  )
+
+pts_bm <- alpha_df_bm$big_group %>%
+  dplyr::filter(rank == "peptide_id") %>%
+  make_group_time_colors(
+    group_col = "big_group",
+    time_col = "months_since_birth"
+  )
+
+p_colored_bm <- p1_bm +
+  ggnewscale::new_scale_color() +
+  geom_point(
+    data = pts_bm,
+    aes(x = months_since_birth, y = richness, color = point_color,
+        shape = big_group),
+    size = 1.6, alpha = 0.7, inherit.aes = FALSE, show.legend = FALSE
+  ) +
+  scale_color_identity() +
+  scale_shape_manual(
+    values = c(kid_serum = 16, mom_milk = 17, mom_serum = 15),
+    guide = "none"
+  )
+
+ggsave("results/other_plots/panel1d_richness_exactBMdates.svg",
+       plot = p_colored_bm,
        height = 10,
        width = 28, units = "cm", dpi = 300, bg = "white"
 )

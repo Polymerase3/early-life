@@ -10,6 +10,7 @@ suppressPackageStartupMessages({
   library(plotly)
   library(htmlwidgets)
   library(Cairo)
+  library(rlang)
 })
 
 timepoints <- c("T2", "T6", "T8")

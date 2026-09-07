@@ -66,7 +66,7 @@ This repository spans two phiper releases. That is intentional, not drift:
 | Scripts | phiper | Why |
 |---|---|---|
 | `R/01`–`R/32` (main pipeline) | **0.2.6** | written against the 0.2.6 API |
-| `R/33`–`R/40` (review, DELTA validation) | **0.4.2** | written later, against the current API |
+| `R/33`–`R/41` (review, DELTA validation, vaccination) | **0.4.2** | written later, against the current API |
 
 The main pipeline installs from the tarball in the repository root:
 
@@ -97,11 +97,57 @@ select one per session:
 .libPaths(c("~/R/phiper-0.4.2", .libPaths()))   # R/33 onwards
 ```
 
-No script in one generation calls the other generation's API, so the boundary at
-`R/33` is clean. `tools/check_scripts.R` enforces it: every `phiper::` call is
-resolved against the NAMESPACE of *its own* target version, and it runs in CI on
-every push. It needs no phiper installation: 0.2.6 is read from the tarball and
-0.4.2 from the snapshot in `tools/phiper_0.4.2_NAMESPACE`.
+The boundary is `R/33`, with two exceptions, both established from the two
+NAMESPACEs rather than from the filename:
+
+- the breast-milk pooling re-run (`R/42`, `R/43`) answers a reviewer question
+  about Figure 3 and so has to reproduce the main pipeline exactly, which means
+  running against 0.2.6 like the rest of Figure 3. `ph_prevalence_compare()`,
+  which `R/43` calls, exists only in 0.2.6.
+- `R/05-richness-figure1.R` is a 0.4.2 script despite its number: the Figure 1
+  section calls `compute_alpha()`, which 0.2.6 does not have (it exports
+  `compute_alpha_diversity()` instead). A later section of the same file still
+  calls `phip_convert()`, which is 0.4.2's one gap, so `R/05` does not run start
+  to finish under either version. CI reports that line rather than papering over
+  it.
+
+`tools/check_scripts.R` enforces the split: every `phiper::` call is resolved
+against the NAMESPACE of *its own* target version. It needs no phiper
+installation for that -- 0.2.6 is read from the tarball and 0.4.2 from the
+snapshot in `tools/phiper_0.4.2_NAMESPACE`.
+
+### What CI checks
+
+The point of these checks is that a script which passes them will actually run,
+not merely parse. `.github/workflows/check-scripts.yml` runs two suites on every
+push and pull request:
+
+`Rscript tools/check_scripts.R static` -- needs nothing installed:
+
+1. every script under `R/` parses;
+2. every literal `source()` target exists, parses, and is inside the repository
+   (computed paths are counted and reported, since they cannot be resolved);
+3. FDR deduplication is not keyed on `(T_obs, m_eff)` (see `R/10-fdr.R`);
+4. every `phiper::` call exists in that script's own phiper version, with
+   `phiper:::` internal calls counted separately because a NAMESPACE cannot
+   confirm them;
+5. the `Dockerfile` installs every package the main pipeline loads, so the
+   documented environment is not a dead end;
+6. `README.md` documents both phiper versions.
+
+`Rscript tools/check_scripts.R resolve` -- needs the declared packages
+installed, which CI derives from the scripts with
+`Rscript tools/check_scripts.R deps`:
+
+7. every function call resolves to a definition in the script, a definition in a
+   file it `source()`s transitively, base R, or a package it attaches. This is
+   what catches a helper used without sourcing `R/25-utils.R`, or a package
+   function used without a `library()` call;
+8. the shared helper scripts (`R/25`, `R/26`, `R/28`, `R/37`) evaluate, and
+   `demo/demo.R` runs end to end -- the only part of the pipeline that works
+   without the dataset, which is not in this repository.
+
+Both suites run locally the same way, from the repository root.
 
 ### 2. Install all CRAN dependencies
 
@@ -207,6 +253,21 @@ run on a SLURM cluster; see `review/DELTA_validation/slurm/DEPLOY.md`.
 Results and the written-up methods live in `review/DELTA_validation/`, including
 `METHODS_AND_RESULTS_DELTA_validation.qmd`.
 
+### Vaccination
+
+| Script | Purpose |
+|---|---|
+| `R/41-vaccination-delta.R` | Splits the infants by the two vaccine doses given at 6–9 weeks (`data/vaccination_LLNEXT_phipseq.txt`) and runs the `R/03-analysis.R` pipeline — alpha, beta, POP, DELTA, per-feature plots — within M3 (`kid_serum_T6`) and M12 (`kid_serum_T8`). Four unpaired arms; DELTA settings are taken from `R/37` so they match the paper. Multiplicity is controlled per arm as in `R/10`. Output in `results/vaccination/`. |
+
+Group sizes are 49/50 vaccinated vs 22 unvaccinated for DKTP-Hib-HepB and 55/56
+vs 15 for Pneumokok, so the Pneumokok arms are the weaker of the two. Infants
+without a recorded status (~50 per timepoint) are dropped. `VACC_ARMS`,
+`VACC_PERM` and `VACC_CORES` select arms and size the job; `VACC_AGGREGATE=TRUE`
+rebuilds the cross-arm tables from the per-arm outputs on disk.
+
+At the paper's `B = 150000` this is a cluster job: one array task per arm, see
+`review/vaccination/slurm/DEPLOY.md`.
+
 ---
 
 ## phiper
@@ -215,9 +276,11 @@ The analyses rely on the in-house R package **phiper**, at two versions:
 
 - **0.2.6**: the main pipeline, `R/01`–`R/32`. Source tarball included in the
   root of this repository: `phiper_0.2.6.tar.gz`.
-- **0.4.2**: the review and DELTA validation scripts, `R/33`–`R/40`, written
-  after the 0.4.x API change. Installed from GitHub; its export list is vendored
-  at `tools/phiper_0.4.2_NAMESPACE` so `tools/check_scripts.R` can verify those
+- **0.4.2**: the review, DELTA validation and vaccination scripts, `R/33`–`R/45`,
+  written after the 0.4.x API change -- except `R/42` and `R/43`, the
+  breast-milk pooling re-run, which stays on 0.2.6 so it reproduces Figure 3.
+  Installed from GitHub; its export list is vendored at
+  `tools/phiper_0.4.2_NAMESPACE` so `tools/check_scripts.R` can verify those
   scripts without installing anything.
 
 See [Installation](#1-install-phiper-two-versions-by-design) for why the two are
@@ -225,7 +288,9 @@ not interchangeable and how to keep both in one checkout.
 
 The latest version of phiper is maintained at: https://github.com/Polymerase3/phiper
 
-`R/05-richness-figure1.R` also loads **phiperio**, a companion I/O helper package. It is not required for the demo or any other script in this repository.
+`R/05-richness-figure1.R` and `R/31-save-meta.R` also load **phiperio**, a
+companion I/O helper package, as do several of the review scripts. It is not
+required for the demo.
 
 ---
 

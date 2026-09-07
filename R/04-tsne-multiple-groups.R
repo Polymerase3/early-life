@@ -9,6 +9,10 @@ library(purrr)
 library(locfdr)
 library(Rtsne)
 library(plotly)
+library(htmlwidgets)
+library(magrittr)
+library(RColorBrewer)
+library(forcats)
 
 set.seed(15092025)
 
@@ -410,8 +414,10 @@ combo_pal <- c(
   mom_serum__T0 = "#F6A1C7",
   mom_serum__T1 = "#E32877",
   mom_serum__T2 = "#8C0303",
-  kid_serum__T2 = "#B7D68F",
-  kid_serum__T6 = "#91BE8C",
+  # reviewer: I_B and I_M3 were nearly identical greens; the ramp is now spread
+  # in both hue (yellow-green -> green -> teal) and lightness
+  kid_serum__T2 = "#D9F0A3",
+  kid_serum__T6 = "#56A65C",
   kid_serum__T8 = "#0F9C69",
   mom_milk__T3 = "#73ACF1",
   mom_milk__T4 = "#6CA5EB",
@@ -419,6 +425,25 @@ combo_pal <- c(
   mom_milk__T6 = "#4C8AD1",
   mom_milk__T7 = "#0063AB",
   mom_milk__T8 = "#0050A1"
+)
+
+# --- shapes ---
+# reviewer: mother serum as squares, breast milk as triangles; infant serum
+# keeps the circles. names/order must stay aligned with combo_pal so the colour
+# and shape legends merge into one
+combo_shape <- c(
+  mom_serum__T0 = 15,
+  mom_serum__T1 = 15,
+  mom_serum__T2 = 15,
+  kid_serum__T2 = 16,
+  kid_serum__T6 = 16,
+  kid_serum__T8 = 16,
+  mom_milk__T3 = 17,
+  mom_milk__T4 = 17,
+  mom_milk__T5 = 17,
+  mom_milk__T6 = 17,
+  mom_milk__T7 = 17,
+  mom_milk__T8 = 17
 )
 
 # recode legend labels: group -> short abbr and time -> T-code, join with underscore
@@ -462,18 +487,29 @@ p_combo <- ggplot(df2, aes(tSNE2, -tSNE1)) +
   geom_point(
     aes(
       color = combo,
+      shape = combo,
       text = sprintf(
         "Subject: %s\nDyade: %s\ntSNE1: %.3f\ntSNE2: %.3f\nGroup/Time: %s",
         subject_id, dyade_recoded, tSNE1, tSNE2, combo
       )
     ),
-    size = 0.8,
+    # squares/triangles read smaller than circles at equal size
+    # bumped 30% (1.1 -> 1.43) so the markers read at final figure scale
+    size = 2.00,
     alpha = 0.8
   ) +
   scale_color_manual(
     breaks = names(combo_pal),
     labels = lab_combo(names(combo_pal)),
     values = combo_pal,
+    name   = "Group and Time"
+  ) +
+  # same name/breaks/labels as the colour scale -> ggplot merges both into a
+  # single legend whose keys carry the right colour *and* the right shape
+  scale_shape_manual(
+    breaks = names(combo_pal),
+    labels = lab_combo(names(combo_pal)),
+    values = combo_shape,
     name   = "Group and Time"
   ) +
   labs(x = "t-SNE Dimension 1", y = "t-SNE Dimension 2") +
@@ -541,8 +577,8 @@ names(pair_cols) <- paste0("pair_", seq_along(pair_cols))
 
 # plotting: base points + highlighted pair points (different color per pair)
 ggplot(df2, aes(tSNE2, -tSNE1)) +
-  # base points colored by combo
-  geom_point(aes(color = combo), size = 0.8, alpha = 0.8) +
+  # base points colored + shaped by combo
+  geom_point(aes(color = combo, shape = combo), size = 1.1, alpha = 0.8) +
   # highlighted pair points on top: filled circles, colored by pair_id
   geom_point(
     data = highlight_df,
@@ -555,6 +591,12 @@ ggplot(df2, aes(tSNE2, -tSNE1)) +
     breaks = names(combo_pal),
     labels = lab_combo(names(combo_pal)),
     values = combo_pal,
+    name   = "Group and Time"
+  ) +
+  scale_shape_manual(
+    breaks = names(combo_pal),
+    labels = lab_combo(names(combo_pal)),
+    values = combo_shape,
     name   = "Group and Time"
   ) +
   labs(x = "t-SNE Dimension 1", y = "t-SNE Dimension 2") +
@@ -583,9 +625,14 @@ ggplot(df2, aes(tSNE2, -tSNE1)) +
 # =========================
 
 # build a colors table directly from combo_pal
+# plotly's scatter3d has no triangle marker, so breast milk gets diamonds here
+# (squares/circles match the 2D panel)
+combo_sym3d <- c("15" = "square", "16" = "circle", "17" = "diamond")
+
 combo_colors_tbl <- tibble::tibble(
-  combo   = names(combo_pal),
-  col_hex = unname(combo_pal)
+  combo    = names(combo_pal),
+  col_hex  = unname(combo_pal),
+  symbol3d = unname(combo_sym3d[as.character(combo_shape[names(combo_pal)])])
 )
 
 # preparing data nad ensure required columns exist
@@ -642,7 +689,9 @@ p <- plot_ly(
   type = "scatter3d", mode = "markers",
   color = ~combo_label, # factor -> legend
   colors = legend_cols, # aligned to levels above
-  marker = list(size = 4, opacity = 0.9),
+  # symbol set on the marker (not via `symbol =`) so the legend keeps one entry
+  # per combo instead of colour x symbol pairs
+  marker = list(size = 4, opacity = 0.9, symbol = ~symbol3d),
   text = ~hover_text, hoverinfo = "text",
   showlegend = TRUE
 ) %>%

@@ -19,6 +19,7 @@ packages <- c(
   "extraoperators",
   "JWileymisc",
   "showtext",
+  "sysfonts",
   "DBI",
   "duckdb",
   "knitr",

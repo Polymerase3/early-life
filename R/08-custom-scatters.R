@@ -855,6 +855,13 @@ metadata_group_labels <- list(
   smoking = c(
     "Orthopneumovirus hominis",
     "Cytomegalovirus humanbeta5"
+  ),
+  sex = c(
+    "Haemophilus influenzae",
+    "Barnesiella intestinihominis",
+    "Phocaeicola dorei",
+    "Simplexvirus humanalpha1",
+    "Blautia sp. KLE 1732"
   )
 )
 
@@ -864,7 +871,12 @@ metadata_extra_palette <- c(
   "#D55E00", # vermillion
   "#66A61E", # olive green
   "#332288", # indigo
-  "#F0E442"  # yellow
+  "#F0E442", # yellow
+  "#117733", # dark green
+  "#88CCEE", # pale blue
+  "#AA4499", # orchid
+  "#661100", # dark maroon
+  "#EE7733"  # orange
 )
 metadata_palette <- unique(c(palette_manual, metadata_extra_palette))
 
@@ -888,7 +900,12 @@ metadata_cols <- c(
   "Staphylococcus aureus" = "#FB9A99",
   "Pisum sativum" = "#F0E442",
   "Orthopneumovirus hominis" = "#332288",
-  "Cytomegalovirus humanbeta5" = "#D55E00"
+  "Cytomegalovirus humanbeta5" = "#D55E00",
+  "Haemophilus influenzae" = "#117733",
+  "Barnesiella intestinihominis" = "#88CCEE",
+  "Phocaeicola dorei" = "#AA4499",
+  "Simplexvirus humanalpha1" = "#661100",
+  "Blautia sp. KLE 1732" = "#EE7733"
 )
 
 if (!all(metadata_feature_levels %in% names(metadata_cols))) {
@@ -1618,6 +1635,159 @@ if (!file.exists(single_pep_path_smoking)) {
   htmlwidgets::saveWidget(p_inter_smoking, interactive_path_smoking, selfcontained = FALSE)
   cat("Saved smoking static scatter to:", static_path_smoking, "\n")
   cat("Saved smoking interactive scatter to:", interactive_path_smoking, "\n")
+}
+
+# ==================================================================
+# ================= KID T8 SEX MALE VS FEMALE ======================
+# ==================================================================
+cat("\n", paste(rep("=", 72), collapse = ""), "\n", sep = "")
+cat("KID T8 SEX MALE VS FEMALE\n")
+cat(paste(rep("=", 72), collapse = ""), "\n\n", sep = "")
+
+sex_feature_groups <- metadata_group_labels$sex
+
+sex_cols <- metadata_cols[sex_feature_groups]
+
+highlight_peptides_sex <- build_highlight_peptides_from_labels(peplib, sex_feature_groups)
+highlight_peptides_sex_map <- highlight_peptides_sex %>% dplyr::rename(feature = peptide_id)
+
+comparison_sex <- "kid_serum_T8_sex_male_vs_kid_serum_T8_sex_female"
+single_pep_path_sex <- file.path(base_dir, comparison_sex, "POP_framework", "single_peptide.csv")
+
+if (!file.exists(single_pep_path_sex)) {
+  warning("Missing POP single_peptide.csv for ", comparison_sex, " at ", single_pep_path_sex)
+} else {
+  static_path_sex <- file.path(out_dir, "kid_serum_T8_sex_male_vs_kid_serum_T8_sex_female_selected_groups.svg")
+  interactive_path_sex <- file.path(out_dir, "kid_serum_T8_sex_male_vs_kid_serum_T8_sex_female_selected_groups.html")
+
+  pep_sex <- readr::read_csv(
+    single_pep_path_sex,
+    show_col_types = FALSE,
+    name_repair = "unique_quiet"
+  )
+
+  group1_label <- NA_character_
+  group2_label <- NA_character_
+  swap_axes <- FALSE
+  if (all(c("group1", "group2") %in% names(pep_sex))) {
+    g1_vals <- unique(stats::na.omit(as.character(pep_sex$group1)))
+    g2_vals <- unique(stats::na.omit(as.character(pep_sex$group2)))
+    if (length(g1_vals) >= 1L) group1_label <- g1_vals[[1]]
+    if (length(g2_vals) >= 1L) group2_label <- g2_vals[[1]]
+
+    g1_is_male <- grepl("sex_male", group1_label, fixed = TRUE)
+    g2_is_male <- grepl("sex_male", group2_label, fixed = TRUE)
+    if (xor(g1_is_male, g2_is_male)) {
+      swap_axes <- g2_is_male
+    } else {
+      warning("Could not infer unique sex_male side from group1/group2; using file-order fallback.")
+    }
+  } else {
+    warning("Columns group1/group2 missing in ", basename(single_pep_path_sex), "; using file-order fallback.")
+  }
+
+  x_group_label <- if (swap_axes) group2_label else group1_label
+  y_group_label <- if (swap_axes) group1_label else group2_label
+  xlab_use <- if (!is.na(x_group_label) && nzchar(x_group_label)) {
+    paste0("Percent positive in ", gsub("_", " ", x_group_label))
+  } else {
+    "Percent positive in kid serum T8 sex male"
+  }
+  ylab_use <- if (!is.na(y_group_label) && nzchar(y_group_label)) {
+    paste0("Percent positive in ", gsub("_", " ", y_group_label))
+  } else {
+    "Percent positive in kid serum T8 sex female"
+  }
+  x_group_hover <- if (!is.na(x_group_label) && nzchar(x_group_label)) x_group_label else "group_x"
+  y_group_hover <- if (!is.na(y_group_label) && nzchar(y_group_label)) y_group_label else "group_y"
+
+  pep_small_sex <- pep_sex %>%
+    dplyr::select(feature, rank, percent1, percent2, category_rank_bh) %>%
+    dplyr::filter(!is.na(percent1) & !is.na(percent2)) %>%
+    dplyr::mutate(
+      x_pct = if (swap_axes) .data$percent2 else .data$percent1,
+      y_pct = if (swap_axes) .data$percent1 else .data$percent2,
+      x_jit = jitter(.data$x_pct, amount = 0.5),
+      y_jit = jitter(.data$y_pct, amount = 0.5),
+      x_jit = pmin(pmax(.data$x_jit, 0), 100),
+      y_jit = pmin(pmax(.data$y_jit, 0), 100)
+    )
+
+  highlight_sex <- pep_small_sex %>%
+    dplyr::inner_join(highlight_peptides_sex_map, by = "feature") %>%
+    dplyr::mutate(cat_label = factor(cat_label, levels = sex_feature_groups)) %>%
+    dplyr::arrange(.data$cat_label) %>%
+    tidyr::drop_na(cat_label, x_jit, y_jit)
+
+  p_sex <- ggplot(pep_small_sex, aes(x = x_jit, y = y_jit)) +
+    geom_point(color = "grey70", alpha = 0.75, size = 1.5) +
+    geom_point(
+      data = highlight_sex,
+      inherit.aes = FALSE,
+      aes(x = x_jit, y = y_jit, colour = cat_label),
+      size = 3.8, alpha = 0.85, na.rm = TRUE
+    ) +
+    geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey20") +
+    coord_cartesian(xlim = c(0, 100), ylim = c(0, 100)) +
+    labs(
+      title = "Kids T8: Male vs Female",
+      x = xlab_use,
+      y = ylab_use
+    ) +
+    scale_color_manual(values = sex_cols, name = "Selected features", na.value = "grey50", drop = TRUE) +
+    theme_phip() +
+    theme(
+      legend.position = c(0.02, 0.98),
+      legend.justification = c(0, 1),
+      legend.title = element_blank()
+    )
+
+  ggsave(static_path_sex, p_sex, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+
+  p_inter_sex <- plot_ly() %>%
+    add_markers(
+      data = pep_small_sex,
+      x = ~x_jit, y = ~y_jit,
+      type = "scatter", mode = "markers",
+      marker = list(size = 5, color = "grey80", opacity = 0.3),
+      hoverinfo = "skip",
+      showlegend = FALSE
+    ) %>%
+    add_markers(
+      data = highlight_sex,
+      x = ~x_jit, y = ~y_jit,
+      type = "scatter", mode = "markers",
+      color = ~cat_label, colors = sex_cols,
+      marker = list(
+        size = 12,
+        symbol = "circle",
+        opacity = 0.85,
+        line = list(color = "rgba(0,0,0,0)", width = 0)
+      ),
+      text = ~paste0(
+        "Feature: ", feature,
+        "<br>Rank: ", rank,
+        "<br>", x_group_hover, " %+: ", round(x_pct, 2),
+        "<br>", y_group_hover, " %+: ", round(y_pct, 2),
+        "<br>BH category: ", category_rank_bh
+      ),
+      hoverinfo = "text",
+      showlegend = TRUE
+    ) %>%
+    layout(
+      title = "Kids T8: Male vs Female",
+      xaxis = list(title = xlab_use, range = c(0, 100)),
+      yaxis = list(title = ylab_use, range = c(0, 100)),
+      shapes = list(
+        list(type = "line", x0 = 0, y0 = 0, x1 = 100, y1 = 100,
+             line = list(dash = "dash", color = "grey"))
+      ),
+      legend = list(x = 0, y = 1, xanchor = "left", yanchor = "top")
+    )
+
+  htmlwidgets::saveWidget(p_inter_sex, interactive_path_sex, selfcontained = FALSE)
+  cat("Saved sex static scatter to:", static_path_sex, "\n")
+  cat("Saved sex interactive scatter to:", interactive_path_sex, "\n")
 }
 
 # ==================================================================
