@@ -59,6 +59,8 @@ jobs:
       # drift from what they load. phiper is excluded: the pipeline spans two
       # incompatible releases and is resolved from the NAMESPACEs instead.
       - name: Install declared packages
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
           Rscript tools/check_scripts.R deps > /tmp/pkgs.txt
           cat /tmp/pkgs.txt
