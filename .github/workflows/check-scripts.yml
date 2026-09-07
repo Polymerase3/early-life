@@ -75,7 +75,7 @@ jobs:
       # installed so the shared helper scripts and demo/demo.R can be executed;
       # the API checks still read both versions' NAMESPACEs, never this install.
       - name: Install phiper 0.2.6
-        run: Rscript -e 'install.packages("phiper_0.2.6.tar.gz", repos = NULL, type = "source")'
+        run: Rscript -e 'remotes::install_local("phiper_0.2.6.tar.gz", upgrade = "never")'
 
       - name: Symbol resolution and helper evaluation
         run: Rscript tools/check_scripts.R resolve
