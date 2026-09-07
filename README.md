@@ -106,10 +106,9 @@ NAMESPACEs rather than from the filename:
   which `R/43` calls, exists only in 0.2.6.
 - `R/05-richness-figure1.R` is a 0.4.2 script despite its number: the Figure 1
   section calls `compute_alpha()`, which 0.2.6 does not have (it exports
-  `compute_alpha_diversity()` instead). A later section of the same file still
-  calls `phip_convert()`, which is 0.4.2's one gap, so `R/05` does not run start
-  to finish under either version. CI reports that line rather than papering over
-  it.
+  `compute_alpha_diversity()` instead). Its stability section used to call
+  `phip_convert()`, 0.4.2's one gap, and now builds its object with phiperio's
+  `convert_standard()`, so the file runs start to finish under 0.4.2.
 
 `tools/check_scripts.R` enforces the split: every `phiper::` call is resolved
 against the NAMESPACE of *its own* target version. It needs no phiper

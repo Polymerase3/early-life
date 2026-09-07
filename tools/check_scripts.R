@@ -268,8 +268,9 @@ where_used <- function(p, name) {
 # compute_alpha_diversity(), get_peptide_meta(), phip_use_montserrat()), and
 # added the compute_alpha()/compute_pop() pair that R/33 needs. No script in one
 # generation calls the other generation's API, so each is checked against its own
-# NAMESPACE rather than being forced onto a single version. This is also why
-# phiper is never installed for the resolve suite.
+# NAMESPACE rather than being forced onto a single version. Symbol resolution
+# never reads phiper from an installation either; CI installs 0.2.6 only so the
+# shared helper scripts and the demo can be evaluated.
 
 phiper_env <- list(
   "0.2.6" = "^R/(0[0-9]|1[0-9]|2[0-9]|3[0-2])-",
@@ -285,9 +286,10 @@ phiper_env <- list(
 #     scripts use. ph_prevalence_compare(), which R/43 calls, is 0.2.6-only.
 #
 #   R/05 -- the Figure 1 section calls compute_alpha(), which is 0.4.2-only, so
-#     the script is filed with 0.4.2. A later section of the same file calls
-#     phip_convert(), which is 0.2.6-only; that call is reported by check 7 and
-#     is a real defect, not something to file away by moving the script.
+#     the script is filed with 0.4.2. The STABPLOT section used to call
+#     phip_convert() as well and was reported by check 7; it now builds its
+#     object with phiperio's convert_standard(), so the whole file is on one
+#     generation.
 phiper_overrides <- c(
   "R/05-richness-figure1.R"          = "0.4.2",
   "R/42-breast-milk-pooling-check.R" = "0.2.6",
