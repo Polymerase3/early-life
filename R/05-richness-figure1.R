@@ -515,7 +515,7 @@ if (is.data.frame(marker_tbl) && nrow(marker_tbl)) {
   marker_tbl$group <- factor(marker_tbl$group, levels = grp_levels)
 }
 
-# --- bootstrap GAM per group: k=9, R=500, level=0.95, seed=2137 ---------------
+# --- bootstrap GAM per group: k=9, R=5000, level=0.95, seed=2137 --------------
 ## helper
 preds <- split(df, df$group) |>
   purrr::map_dfr(function(d) {
