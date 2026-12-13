@@ -132,14 +132,7 @@ if (file.exists(dist_cache_path)) {
 }
 
 D <- as.matrix(dist_bc)
-D2 <- as.matrix(readRDS("/home/noxia/Documents/ccr_job/early_life_github/data/full_mat.rds"))
-# D3 <- kulczynski_dist(D2)
 
-D[rownames(D) == "R26P03_21_xxxxxx-M-P28-EDTA-1_LLNext_P8_A_T_C2", colnames(D) == "R25P04_40_xxxxxx-M-P12-EDTA-1_LLNext_P5_A_T_C2"]
-# D3[rownames(D3) == "xxxxxx__mom_serum__T1__117", colnames(D3) == "xxxxxx__mom_serum__T0__65"]
-
-# "R26P03_21_xxxxxx-M-P28-EDTA-1_LLNext_P8_A_T_C2" "R25P04_40_xxxxxx-M-P12-EDTA-1_LLNext_P5_A_T_C2"
-# "xxxxxx__mom_serum__T1__117" "xxxxxx__mom_serum__T0__65"
 # safety: make sure D is a proper distance matrix
 stopifnot(identical(rownames(D), colnames(D)))
 

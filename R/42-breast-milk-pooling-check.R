@@ -42,7 +42,7 @@ N_PERM   <- 10000
 ## -- raw timepoint recovery ---------------------------------------------------
 TP_VOCAB <- c("P12", "P28", "B", "W2", "M1", "M2", "M3", "M6", "M12")
 
-## sample_id looks like  R25P01_01_xxxxxx-K-M12-EDTA-1_LLNext_P1_A_T_C2
+## sample_id looks like  R25P01_01_<participant>-K-M12-EDTA-1_LLNext_P1_A_T_C2
 ## the material token varies (EDTA / Melk / Nav-EDTA), the timepoint is always
 ## the field directly after -K- (kid) or -M- (mother).
 parse_raw_tp <- function(sample_id) {

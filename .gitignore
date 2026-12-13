@@ -51,23 +51,24 @@ rsconnect/
 results/
 data/
 .RDataTmp1
-.swn
-.swo
-.swp
-.swj
-.swk
-.swl
-.swm
+.sw?
 shiny_app/
-plan.txt
 main_figures/
+logs/
 
 # Claude Code local session config
 .claude/
 
+# Syncthing
+.stfolder/
+.stignore
+
 # Review and validation material: scripts, SLURM job files, write-ups and the
 # large generated artefacts all stay local and are not tracked in git.
 review/
+review_round2/
 
-# Anonymization key for the Shiny app data - never commit or deploy
+# Anonymization key for the Shiny app data, and the script that holds its
+# scheme - never commit or deploy
 private/
+tools/anonymize_shiny_data.R
