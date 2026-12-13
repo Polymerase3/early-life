@@ -317,8 +317,8 @@ p2 <- ggplot(pep_small2, aes(x = x_jit, y = y_jit)) +
   coord_cartesian(xlim = c(0, 100), ylim = c(0, 100)) +
   labs(
     title = "Mothers vs Kids: Birth (T2)",
-    x = "Percent positive in Mothers at Birth (T2)",
-    y = "Percent positive in Kids at Birth (T2)"
+    x = "Percent positive in Kids at Birth (T2)",
+    y = "Percent positive in Mothers at Birth (T2)"
   ) +
   scale_color_manual(values = highlight_cols, name = "Highlight",
                     na.value = "grey50", drop = FALSE) +
@@ -358,8 +358,8 @@ p_inter2 <- plot_ly() %>%
     text = ~paste0(
       "Feature: ", feature,
       "<br>Rank: ", rank,
-      "<br>Mothers (T2) %+: ", round(percent1, 2),
-      "<br>Kids (T2) %+: ", round(percent2, 2),
+      "<br>Kids (T2) %+: ", round(percent1, 2),
+      "<br>Mothers (T2) %+: ", round(percent2, 2),
       "<br>BH category: ", category_rank_bh
     ),
     hoverinfo = "text",
@@ -367,8 +367,8 @@ p_inter2 <- plot_ly() %>%
   ) %>%
   layout(
     title = "Mothers vs Kids: Birth (T2)",
-    xaxis = list(title = "Percent positive in Mothers at Birth (T2)", range = c(0, 100)),
-    yaxis = list(title = "Percent positive in Kids at Birth (T2)", range = c(0, 100)),
+    xaxis = list(title = "Percent positive in Kids at Birth (T2)", range = c(0, 100)),
+    yaxis = list(title = "Percent positive in Mothers at Birth (T2)", range = c(0, 100)),
     shapes = list(
       list(type = "line", x0 = 0, y0 = 0, x1 = 100, y1 = 100,
            line = list(dash = "dash", color = "grey"))
@@ -646,9 +646,9 @@ p5 <- ggplot(pep_small5, aes(x = x_jit, y = y_jit)) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey20") +
   coord_cartesian(xlim = c(0, 100), ylim = c(0, 100)) +
   labs(
-    title = "Mothers: Serum Birth (T2) vs Milk T6",
-    x = "Percent positive in Maternal Serum at Birth (T2)",
-    y = "Percent positive in Maternal Milk at T6"
+    title = "Mothers: Milk M6 (T7) vs Serum Birth (T2)",
+    x = "Percent positive in Maternal Milk at M6 (T7)",
+    y = "Percent positive in Maternal Serum at Birth (T2)"
   ) +
   scale_color_manual(values = highlight_cols5, name = "Highlight", na.value = "grey50", drop = FALSE) +
   theme_phip() +
@@ -683,17 +683,17 @@ p_inter5 <- plot_ly() %>%
     text = ~paste0(
       "Feature: ", feature,
       "<br>Rank: ", rank,
-      "<br>Maternal Serum Birth (T2) %+: ", round(percent1, 2),
-      "<br>Maternal Milk T6 %+: ", round(percent2, 2),
+      "<br>Maternal Milk M6 (T7) %+: ", round(percent1, 2),
+      "<br>Maternal Serum Birth (T2) %+: ", round(percent2, 2),
       "<br>BH category: ", category_rank_bh
     ),
     hoverinfo = "text",
     showlegend = FALSE
   ) %>%
   layout(
-    title = "Mothers: Serum Birth (T2) vs Milk T6",
-    xaxis = list(title = "Percent positive in Maternal Serum at Birth (T2)", range = c(0, 100)),
-    yaxis = list(title = "Percent positive in Maternal Milk at T6", range = c(0, 100)),
+    title = "Mothers: Milk M6 (T7) vs Serum Birth (T2)",
+    xaxis = list(title = "Percent positive in Maternal Milk at M6 (T7)", range = c(0, 100)),
+    yaxis = list(title = "Percent positive in Maternal Serum at Birth (T2)", range = c(0, 100)),
     shapes = list(
       list(type = "line", x0 = 0, y0 = 0, x1 = 100, y1 = 100,
            line = list(dash = "dash", color = "grey"))

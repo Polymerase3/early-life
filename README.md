@@ -5,7 +5,9 @@
 Analysis code for the PhIP-Seq study of maternal and infant antibody
 repertoires (serum and breast milk, pregnancy to 12 months) in the Lifelines
 NEXT cohort. Frozen at publication. The data are not in this repository; see
-the paper's Data availability statement.
+the paper's Data availability statement. The few participant IDs the code needs
+(`R/01`, `R/04`, `R/45`) are read from `data/participant_ids.csv`, which is not
+distributed either.
 
 ## Setup
 
@@ -55,7 +57,7 @@ below then read `results/`.
 | Fig. 4d–e | `R/18` → `R/20` → `R/21`, then `R/23` (4d) and `R/22` (4e) |
 | Fig. 6a–b | `R/17` |
 | Extended Data Fig. 1 | `R/02` |
-| Extended Data Fig. 2 | `R/05` (a–b), `R/07-heatmaps.R` (c–f) |
+| Extended Data Fig. 2c, 2e | `R/07-heatmaps.R` |
 | Extended Data Fig. 3a–e / 3f–g / 3h | `R/06` / `R/33` / `R/34` |
 | Extended Data Fig. 5 | `R/07-heatmaps.R` |
 | Extended Data Fig. 8 | `R/30` |
@@ -64,7 +66,8 @@ below then read `results/`.
 | Supplementary Table S13 | `Rscript R/10-fdr.R --supp-s13` (after `R/30` and `--study-wide`) |
 
 Not produced here: Fig. 1a–b, Fig. 4a–c, Fig. 5 and Extended Data Figs 6–7
-(co-authors' analyses), and Extended Data Fig. 4 (predecessor project).
+(co-authors' analyses), Extended Data Fig. 2a–b, 2d and 2f, and Extended
+Data Fig. 4 (predecessor project).
 Scripts that write Source Data or final-size Extended Data panels put them in
 `review_round2/`, which is local and not part of this repository.
 
