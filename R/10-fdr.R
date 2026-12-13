@@ -489,7 +489,9 @@ if (length(args) >= 1 && identical(args[[1]], "--study-wide")) {
 # highlight_points, Fig 3d-f = R/08 breastmilk_cmp_species, Fig 3g = R/24 label
 # list (one row per feature, lowest p, as R/24 does), Fig 4e = R/22
 # preferred_row_levels (lowest p per microbe and timepoint, as R/22 does),
-# Fig 6b = R/17 custom_feature_spec_top3_filtered, Fig 6c-h = R/08
+# Fig 6b = R/17 custom_feature_spec_top3_filtered (per feature, the row with the
+# largest |T_obs_stand| across annotation levels, as R/17
+# load_max_delta_by_feature does), Fig 6c-h = R/08
 # metadata_group_labels / feeding_feature_map.
 #
 # Sign of T_obs_stand depends on the design: paired tables, T > 0 = higher in
@@ -580,13 +582,24 @@ if (length(args) >= 1 && identical(args[[1]], "--supp-s13")) {
 
   # One output row per spec row. pick_min = TRUE keeps the lowest-p row of a
   # feature across annotation levels (R/24 behaviour for Fig 3g).
-  delta_rows <- function(section, figure, cmp, spec, pick_min = FALSE) {
+  delta_rows <- function(section, figure, cmp, spec, pick_min = FALSE,
+                         pick_max_t = FALSE) {
     d <- read_delta(cmp)
     hits <- if (pick_min) {
       d %>%
         dplyr::filter(.data$feature %in% spec$feature) %>%
         dplyr::group_by(.data$feature) %>%
         dplyr::slice_min(order_by = .data$p_perm, n = 1, with_ties = FALSE) %>%
+        dplyr::ungroup() %>%
+        dplyr::right_join(spec %>% dplyr::select(-dplyr::any_of("rank")),
+                          by = "feature") %>%
+        dplyr::arrange(match(.data$feature, spec$feature))
+    } else if (pick_max_t) {
+      d %>%
+        dplyr::filter(.data$feature %in% spec$feature) %>%
+        dplyr::group_by(.data$feature) %>%
+        dplyr::slice_max(order_by = abs(.data$T_obs_stand), n = 1,
+                         with_ties = FALSE) %>%
         dplyr::ungroup() %>%
         dplyr::right_join(spec %>% dplyr::select(-dplyr::any_of("rank")),
                           by = "feature") %>%
@@ -877,7 +890,7 @@ if (length(args) >= 1 && identical(args[[1]], "--supp-s13")) {
     for (v in names(spec_fig6b)) {
       part_b[[length(part_b) + 1]] <- delta_rows(
         sec_b, paste0("Fig. 6b, ", c(T2 = "I_B", T6 = "I_M3", T8 = "I_M12")[[tp]]),
-        sprintf(var_cmp[[v]], tp, tp), spec_fig6b[[v]])
+        sprintf(var_cmp[[v]], tp, tp), spec_fig6b[[v]], pick_max_t = TRUE)
     }
   }
   for (pn in spec_fig6ch) {
