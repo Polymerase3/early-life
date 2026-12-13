@@ -7,8 +7,9 @@
 # CDrisk and lockdown are intentionally excluded.
 #
 # Output:
-#   results/stability_meta/stability_meta.xlsx   – stats tables
-#   results/stability_meta/box##-<var>.png        – one plot per binary variable
+#   results/stability_meta/stability_meta.xlsx          – stats table
+#   results/stability_meta/ED_fig8_stats.csv            – the same, unrounded (R/10 --supp-s13)
+#   results/stability_meta/stability_meta_combined.png  – one panel per variable
 ################################################################################
 
 library(phiper)
@@ -93,7 +94,10 @@ DBI::dbExecute(con, sprintf('ANALYZE "%s";', tbl_name))
 ################################################################################
 # Metadata is encoded as binary flag columns in data_long (one TRUE/FALSE per
 # sample). We reconstruct categorical variables at subject level using the T2
-# columns (T2 = baseline; values are stable across timepoints within a subject).
+# columns. CAVE: these flags are TRUE only on a subject's T2 (birth) row, so the
+# reduction to subject level must be any() over all rows - taking an arbitrary
+# row with distinct(.keep_all) leaves most subjects all-FALSE, i.e. NA, and
+# silently drops them from every panel.
 
 meta_kids <- ps$data_long %>%
   filter(big_group == "kid_serum") %>%
@@ -107,8 +111,9 @@ meta_kids <- ps$data_long %>%
     kid_serum_T2_smoking_yes,   kid_serum_T2_smoking_no,
     kid_serum_T2_sex_male,      kid_serum_T2_sex_female
   ) %>%
-  distinct(subject_id, .keep_all = TRUE) %>%
   collect() %>%
+  group_by(subject_id) %>%
+  summarise(across(everything(), ~ any(.x, na.rm = TRUE)), .groups = "drop") %>%
   transmute(
     subject_id,
     siblings  = dplyr::case_when(
@@ -212,8 +217,6 @@ meta_info <- tibble::tibble(
   ))
 
 vars_binary   <- meta_info %>% filter(kind == "binary")   %>% pull(var)
-vars_multicat <- meta_info %>% filter(kind == "multicat") %>% pull(var)
-vars_numeric  <- meta_info %>% filter(kind == "numeric")  %>% pull(var)
 
 # ----------- bootstrap mean-difference (for binary groups) ------------------ #
 boot_diff_means <- function(y, g, B = 2000L) {
@@ -253,37 +256,6 @@ boot_diff_means <- function(y, g, B = 2000L) {
   )
 }
 
-# ----------- pairwise bootstrap for multicategory variables ----------------- #
-boot_pairwise_multicat <- function(y, g, B = 2000L) {
-  ok <- !(is.na(y) | is.na(g))
-  y  <- y[ok]; g <- droplevels(as.factor(g[ok]))
-  lv <- levels(g)
-  if (length(lv) < 3) return(tibble::tibble())
-  pairs <- combn(lv, 2, simplify = FALSE)
-  res   <- lapply(pairs, function(pair) {
-    idx <- g %in% pair
-    boot_diff_means(y[idx], droplevels(g[idx]), B = B) %>%
-      dplyr::mutate(level_a = pair[1], level_b = pair[2], .before = 1)
-  })
-  res <- Filter(function(z) nrow(z) > 0, res)
-  if (!length(res)) tibble::tibble() else dplyr::bind_rows(res)
-}
-
-# ----------- bootstrap correlation (for numeric variables) ------------------ #
-boot_corr <- function(y, x, B = 2000L, method = "pearson") {
-  ok <- !(is.na(y) | is.na(x)); y <- y[ok]; x <- x[ok]
-  if (length(y) < 3) return(tibble::tibble())
-  r_obs <- suppressWarnings(cor(y, x, method = method))
-  if (is.na(r_obs)) return(tibble::tibble())
-  rstar <- replicate(B, {
-    idx <- sample.int(length(y), replace = TRUE)
-    suppressWarnings(cor(y[idx], x[idx], method = method))
-  })
-  ci <- quantile(rstar, c(0.025, 0.975), names = FALSE, type = 6)
-  p  <- min(max(2 * min(mean(rstar >= 0), mean(rstar <= 0)), 0), 1)
-  tibble::tibble(n = length(y), r = r_obs, ci_low = ci[1], ci_high = ci[2], p = p)
-}
-
 ################################################################################
 ################### RUN TESTS PER CONTRAST ####################################
 ################################################################################
@@ -295,26 +267,6 @@ binary_tbl <- purrr::map_dfr(contrast_levels, function(ct) {
     if (!nrow(out)) tibble::tibble() else out %>% mutate(variable = v, contrast = ct, .before = 1)
   })
   if (nrow(res) > 0) res %>% mutate(p_adj = p.adjust(p, method = "BH")) else res
-})
-
-multicat_tbl <- purrr::map_dfr(contrast_levels, function(ct) {
-  dct <- df %>% filter(contrast == ct)
-  purrr::map_dfr(vars_multicat, function(v) {
-    out <- boot_pairwise_multicat(dct$stability, dct[[v]], B = B)
-    if (!nrow(out)) tibble::tibble() else out %>% mutate(variable = v, contrast = ct, .before = 1)
-  }) %>% {
-    if (nrow(.) > 0 && "p" %in% names(.)) mutate(., p_adj = p.adjust(.$p, method = "BH")) else .
-  }
-})
-
-cor_tbl <- purrr::map_dfr(contrast_levels, function(ct) {
-  dct <- df %>% filter(contrast == ct)
-  purrr::map_dfr(vars_numeric, function(v) {
-    out <- boot_corr(dct$stability, dct[[v]], B = B, method = "pearson")
-    if (!nrow(out)) tibble::tibble() else out %>% mutate(variable = v, contrast = ct, .before = 1)
-  }) %>% {
-    if (nrow(.) > 0 && "p" %in% names(.)) mutate(., p_adj = p.adjust(.$p, method = "BH")) else .
-  }
 })
 
 ################################################################################
@@ -330,36 +282,20 @@ pretty_binary <- binary_tbl %>%
     across(c(p, p_adj), ~ signif(.x, 3))
   )
 
-pretty_multicat <- multicat_tbl %>%
-  select(contrast, variable, level_a, level_b, n_a, n_b, mean_a, mean_b,
-         diff, ci_low, ci_high, p, p_adj) %>%
-  arrange(contrast, variable, p_adj, p) %>%
-  mutate(
-    across(c(mean_a, mean_b, diff, ci_low, ci_high), ~ round(.x, 3)),
-    across(c(p, p_adj), ~ signif(.x, 3))
-  )
-
-pretty_cor <- cor_tbl %>%
-  select(contrast, variable, n, r, ci_low, ci_high, p, p_adj) %>%
-  arrange(contrast, p_adj, p, variable) %>%
-  mutate(
-    across(c(r, ci_low, ci_high), ~ round(.x, 3)),
-    across(c(p, p_adj), ~ signif(.x, 3))
-  )
-
 pretty_binary
-pretty_multicat
-pretty_cor
 
 dir.create("results/stability_meta", recursive = TRUE, showWarnings = FALSE)
 
 writexl::write_xlsx(
-  list(
-    binary   = as.data.frame(pretty_binary),
-    multicat = as.data.frame(pretty_multicat),
-    cor      = as.data.frame(pretty_cor)
-  ),
+  list(binary = as.data.frame(pretty_binary)),
   path = "results/stability_meta/stability_meta.xlsx"
+)
+
+# unrounded binary tests (Extended Data Fig. 8), read by R/10-fdr.R --supp-s13
+write.csv(
+  binary_tbl %>% select(variable, contrast, level_a, level_b, n_a, n_b,
+                        mean_a, mean_b, diff, ci_low, ci_high, p, p_adj),
+  "results/stability_meta/ED_fig8_stats.csv", row.names = FALSE
 )
 
 ################################################################################
