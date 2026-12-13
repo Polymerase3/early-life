@@ -493,7 +493,9 @@ ggsave(file.path(ED_DIR, "ED3g.svg"), ed_restyle(depth_plots$plate),
 sd_dir <- "review_round2/source_data/panels"
 dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
 sd_rp <- function(d, v, nm) {
-  d %>% transmute(run = run_id, plate = plate_id, !!nm := .data[[v]]) %>% arrange(run, plate, .data[[nm]])
+  out <- d %>% transmute(run = run_id, plate = plate_id, value = .data[[v]]) %>% arrange(run, plate, value)
+  names(out)[3] <- nm
+  out
 }
 sd_st <- function(st) as.data.frame(st)[, intersect(c("run_id", "group1", "group2", "n1", "n2", "p", "p.adj", "p.adj.signif"), names(st))]
 write.csv(sd_rp(alpha_tbl, "richness", "n_bound_peptides"), file.path(sd_dir, "ED3f_anchors.csv"), row.names = FALSE)
