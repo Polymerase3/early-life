@@ -489,6 +489,18 @@ svg_scatter_path <- file.path(out_dir, "scatter_concordance.svg")
 ggsave(svg_scatter_path, p_scatter, width = 90, height = 65, units = "mm", dpi = 300, bg = "white")
 message("Saved: scatter_concordance.svg")
 
+# Source Data Fig. 3g: plotted NES pairs (y = sign-reversed milk NES), the
+# lowest-p row per feature name that both axes use, and the labelled subset.
+sd_dir <- file.path("review_round2", "source_data", "panels")
+dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+scatter_df %>%
+  dplyr::left_join(dlist[[cmp1]] %>% dplyr::select(feature, p_x = p_perm), by = "feature") %>%
+  dplyr::left_join(dlist[[cmp2]] %>% dplyr::select(feature, p_y = p_perm), by = "feature") %>%
+  dplyr::mutate(labelled_in_figure = feature %in% p_scatter$layers[[6]]$data$feature) %>%
+  dplyr::select(feature, nes_x_I_B_vs_I_M3 = z_kid, p_x,
+                nes_y_BM_M3_vs_I_M3 = z_milk_rev, p_y, quadrant, labelled_in_figure) %>%
+  readr::write_csv(file.path(sd_dir, "Fig3g.csv"), na = "")
+
 feature_table <- scatter_df %>%
   dplyr::filter(quadrant %in% c("-- (concordant low)", "-+ (discordant)")) %>%
   dplyr::arrange(quadrant, z_kid) %>%

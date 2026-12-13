@@ -43,7 +43,7 @@ library(rstatix)
 library(phiper)
 library(phiperio)
 
-NOXDB_VENV   <- "~/Documents/ccr_job/phiper-db/.venv"
+NOXDB_VENV   <- "~/Documents/tools/lab/phiper-db/.venv"
 DATA_DIR     <- "data/review_batch"
 OUT_DIR      <- "review/batch_effects"
 STORAGE_ROOT <- "/lisc/data/work/ccr/mariaDB"
@@ -305,11 +305,12 @@ metric_report <- function(df, metric, slug, ylab, bg = NULL) {
     rstatix::add_xy_position(x = "run_id")
 
   rs_run <- restack(st_run)
+  p_run <- alpha_box(df, metric, "run_id", "run_id",
+                     ylab = ylab, xlab = "Run", stats = rs_run$stats,
+                     bg = bg, ylim = rs_run$ylim)
   ggsave(
     filename = file.path(OUT_DIR, sprintf("%s_%s_by_run.png", slug, metric)),
-    plot = alpha_box(df, metric, "run_id", "run_id",
-                     ylab = ylab, xlab = "Run", stats = rs_run$stats,
-                     bg = bg, ylim = rs_run$ylim),
+    plot = p_run,
     width = 10, height = 10, dpi = 300, bg = "white"
   )
   write.csv(st_run %>% select(-any_of(c("xmin", "xmax", "y.position", "groups"))),
@@ -324,18 +325,20 @@ metric_report <- function(df, metric, slug, ylab, bg = NULL) {
     rstatix::add_xy_position(x = "run_id", group = "plate_id", dodge = 0.8)
 
   rs_plate <- restack(st_plate, by_run = TRUE)
+  p_plate <- alpha_box(df, metric, "run_id", "plate_id",
+                       ylab = ylab, xlab = "Run", stats = rs_plate$stats,
+                       dodge = TRUE, bg = bg, ylim = rs_plate$ylim)
   ggsave(
     filename = file.path(OUT_DIR, sprintf("%s_%s_by_run_plate.png", slug, metric)),
-    plot = alpha_box(df, metric, "run_id", "plate_id",
-                     ylab = ylab, xlab = "Run", stats = rs_plate$stats,
-                     dodge = TRUE, bg = bg, ylim = rs_plate$ylim),
+    plot = p_plate,
     width = 10, height = 10, dpi = 300, bg = "white"
   )
   write.csv(st_plate %>% select(-any_of(c("xmin", "xmax", "y.position", "groups"))),
             file.path(OUT_DIR, sprintf("%s_%s_by_run_plate_stats.csv", slug, metric)),
             row.names = FALSE)
 
-  invisible(NULL)
+  # returned for the Extended Data Fig. 3 export at the end of section 5
+  invisible(list(run = p_run, plate = p_plate))
 }
 
 # -----------------------------------------------------------------------------
@@ -357,7 +360,7 @@ DBI::dbDisconnect(study_con, shutdown = TRUE)
 
 # the anchors carry the batch-effect argument: the same serum sample on every
 # plate, so any variation here is technical by construction!!!
-metric_report(
+rich_plots <- metric_report(
   df     = alpha_tbl,
   metric = "richness",
   slug   = tolower(ANALYSIS_TYPE),
@@ -406,8 +409,8 @@ study_depth <- read_csv(file.path(DATA_DIR, "study_depth.csv"), show_col_types =
   mutate(run_id   = sub("^(R[0-9]+)P[0-9]+_.*$", "\\1", sample_id),
          plate_id = sub("^R[0-9]+(P[0-9]+)_.*$", "\\1", sample_id))
 
-metric_report(depth_tbl, "depth_total", "anchor", "Sequencing depth (reads)",
-              bg = study_depth)
+depth_plots <- metric_report(depth_tbl, "depth_total", "anchor", "Sequencing depth (reads)",
+                             bg = study_depth)
 
 depth_summary <- depth_tbl %>%
   group_by(run_id, plate_id) %>%
@@ -419,6 +422,89 @@ depth_summary <- depth_tbl %>%
   arrange(run_id, plate_id)
 write.csv(depth_summary, file.path(OUT_DIR, "anchor_depth_crosstable.csv"), row.names = FALSE)
 print(depth_summary)
+
+# Extended Data Fig. 3f-g at final print size (Nature: Arial 5-7 pt, strokes
+# 0.25-1 pt): anchor richness by run and anchor depth by run * plate, the two
+# panels above with layer sizes and theme scaled down. Same helper as R/06.
+ED_DIR <- "review_round2/final_artwork/extended_data/panels"
+dir.create(ED_DIR, recursive = TRUE, showWarnings = FALSE)
+showtext::showtext_auto(FALSE)
+
+ed_restyle <- function(p, point_k = 0.2, bracket_k = 2.2) {
+  ylim <- p$coordinates$limits$y
+  for (l in p$layers) {
+    g <- class(l$geom)[1]
+    if (g == "GeomPoint") {
+      l$aes_params$size   <- (l$aes_params$size %||% 1.5) * point_k
+      l$aes_params$stroke <- if (is.null(l$aes_params$stroke)) 0 else 0.25
+    }
+    if (g == "GeomBoxplot") {
+      l$aes_params$linewidth <- 0.22
+      if (!is.null(l$geom_params$outlier.size)) l$geom_params$outlier.size <- 0.3
+    }
+    if (g == "GeomViolin") l$aes_params$linewidth <- 0.3
+    if (g == "GeomBracket") { # ggpubr keeps both sizes in aes_params
+      l$aes_params$label.size <- 6 / .pt
+      l$aes_params$size       <- 0.25
+      # stacks were spaced for the 18-size labels; at 6 pt a label would sit on
+      # the next bracket, so each stack is spread from its lowest bracket up
+      key <- intersect(c("big_group", "timepoint_label", "run_id"), names(l$data))
+      # and the widest bracket goes on top, so no label sits under the end of
+      # a shorter bracket above it (panel f: "ns" under the R26-R27 tip)
+      l$data <- l$data %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(key))) %>%
+        dplyr::mutate(
+          y.position = sort(.data$y.position)[rank(.data$xmax - .data$xmin, ties.method = "first")],
+          y.position = min(.data$y.position) +
+            (.data$y.position - min(.data$y.position)) * bracket_k
+        ) %>%
+        dplyr::ungroup()
+      if (!is.null(ylim)) ylim[2] <- max(ylim[2], max(l$data$y.position) * 1.05)
+    }
+  }
+  if (!is.null(ylim)) p$coordinates$limits$y <- ylim
+  # key titles: column names are not words a reader should have to decode
+  fill_lab <- p$labels$fill
+  if (!is.null(fill_lab) && fill_lab %in% c("run_id", "plate_id")) {
+    p <- p + labs(fill = c(run_id = "Run", plate_id = "Plate")[[fill_lab]])
+  }
+  p + phiper::theme_phip(base_size = 6, base_family = "Arial") +
+    theme(
+      axis.text        = element_text(size = 6, colour = "black"),
+      axis.title       = element_text(size = 7, face = "bold"),
+      legend.text      = element_text(size = 6),
+      legend.title     = element_text(size = 6, face = "italic"),
+      legend.key.size  = grid::unit(2.5, "mm"),
+      legend.margin    = margin(0, 0, 0, 0),
+      axis.line        = element_line(colour = "black", linewidth = 0.25),
+      axis.ticks       = element_line(colour = "black", linewidth = 0.25),
+      plot.margin      = margin(1.5, 1.5, 1.5, 1.5, "mm")
+    )
+}
+
+ggsave(file.path(ED_DIR, "ED3f.svg"), ed_restyle(rich_plots$run),
+       width = 89, height = 44, units = "mm", bg = "white", device = svglite::svglite)
+ggsave(file.path(ED_DIR, "ED3g.svg"), ed_restyle(depth_plots$plate),
+       width = 89, height = 71.5, units = "mm", bg = "white", device = svglite::svglite)
+
+# ---- Source Data (Nature Medicine): ED Fig 3f-g -----------------------------
+# anchors (red) and study samples of the same plates (grey background); the
+# brackets are the same Holm-adjusted Wilcoxon tests metric_report() draws
+sd_dir <- "review_round2/source_data/panels"
+dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+sd_rp <- function(d, v, nm) {
+  d %>% transmute(run = run_id, plate = plate_id, !!nm := .data[[v]]) %>% arrange(run, plate, .data[[nm]])
+}
+sd_st <- function(st) as.data.frame(st)[, intersect(c("run_id", "group1", "group2", "n1", "n2", "p", "p.adj", "p.adj.signif"), names(st))]
+write.csv(sd_rp(alpha_tbl, "richness", "n_bound_peptides"), file.path(sd_dir, "ED3f_anchors.csv"), row.names = FALSE)
+write.csv(sd_rp(study_rich, "richness", "n_bound_peptides"), file.path(sd_dir, "ED3f_study_samples.csv"), row.names = FALSE)
+write.csv(sd_st(rstatix::pairwise_wilcox_test(alpha_tbl, richness ~ run_id, p.adjust.method = "holm", exact = FALSE) %>%
+                  rstatix::add_significance("p.adj")), file.path(sd_dir, "ED3f_stats.csv"), row.names = FALSE)
+write.csv(sd_rp(depth_tbl, "depth_total", "sequencing_depth_reads"), file.path(sd_dir, "ED3g_anchors.csv"), row.names = FALSE)
+write.csv(sd_rp(study_depth, "depth_total", "sequencing_depth_reads"), file.path(sd_dir, "ED3g_study_samples.csv"), row.names = FALSE)
+write.csv(sd_st(depth_tbl %>% group_by(run_id) %>%
+                  rstatix::pairwise_wilcox_test(depth_total ~ plate_id, p.adjust.method = "holm", exact = FALSE) %>%
+                  rstatix::add_significance("p.adj")), file.path(sd_dir, "ED3g_stats.csv"), row.names = FALSE)
 
 # =============================================================================
 # 6) POP run comparisons (anchors only)

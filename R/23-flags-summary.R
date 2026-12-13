@@ -60,3 +60,18 @@ cat("\n")
 out_csv <- file.path(out_dir, "flags_summary_by_timepoint.csv")
 readr::write_csv(summary_tbl, out_csv)
 cat("Summary table written to:", out_csv, "\n")
+
+# Source Data Fig. 4d (table): infants with both metagenomics at that timepoint
+# and I_M12 PhIP-Seq = data rows of the microbiome input table R/20 analysed.
+sd_fig4d <- summary_tbl %>%
+  mutate(
+    infants_with_microbiome_and_I_M12_phipseq = vapply(
+      as.character(.data$timepoint),
+      function(tp) length(readLines(file.path("data", "alex_flagellins", paste0("microbe4analysis_", tp, ".txt")))) - 1L,
+      integer(1)
+    )
+  ) %>%
+  select(timepoint, infants_with_microbiome_and_I_M12_phipseq,
+         species_tested = n_total, nominal_p_lt_0.05 = n_nominal, bh_q_le_0.10 = n_bh)
+dir.create(file.path("review_round2", "source_data", "panels"), recursive = TRUE, showWarnings = FALSE)
+readr::write_csv(sd_fig4d, file.path("review_round2", "source_data", "panels", "Fig4d.csv"))

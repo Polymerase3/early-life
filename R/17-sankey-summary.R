@@ -994,6 +994,12 @@ build_custom_feature_plot <- function(custom_feature_spec, suffix = "_custom_ran
     bg = "white"
   )
 
+  if (identical(suffix, "_custom_ranked_top3_filtered")) {  # Source Data Fig. 6b
+    sd_dir <- file.path("review_round2", "source_data", "panels")
+    dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+    readr::write_csv(bubble_long, file.path(sd_dir, "Fig6b.csv"), na = "")
+  }
+
   message("Saved custom ranked outputs in: ", out_dir)
   message(" - ", basename(file.path(out_dir, paste0("summary_selected_features_detailed", suffix, ".csv"))))
   message(" - ", basename(file.path(out_dir, paste0("summary_bubble_long", suffix, ".csv"))))
@@ -1140,3 +1146,29 @@ custom_feature_spec_top3_filtered <- tibble::tribble(
 )
 
 build_custom_feature_plot(custom_feature_spec_top3_filtered, suffix = "_custom_ranked_top3_filtered")
+
+# ------------------------------------------------------------------
+# Source Data Fig. 6a: tests and hits per exposure x timepoint, counted on
+# the deduplicated DELTA tests (one per peptide set, the BH basis):
+# nominal = p_perm < 0.05, BH = p_adj_bh < 0.10.
+# ------------------------------------------------------------------
+sd_fig6a <- purrr::map_dfr(names(metadata_specs), function(meta_name) {
+  sfx <- metadata_specs[[meta_name]]
+  purrr::map_dfr(timepoints, function(tp) {
+    cmp <- paste0("kid_serum_", tp, "_", sfx[[1]], "_vs_kid_serum_", tp, "_", sfx[[2]])
+    tests <- readr::read_csv(
+      file.path(base_results_dir, cmp, "DELTA_framework", "delta_table_fdr.csv"),
+      show_col_types = FALSE, name_repair = "unique_quiet"
+    ) %>%
+      dplyr::distinct(.data$pep_set_hash, .keep_all = TRUE)
+    tibble::tibble(
+      variable = meta_name,
+      timepoint = c(T2 = "I_B", T6 = "I_M3", T8 = "I_M12")[[tp]],
+      comparison = cmp,
+      unique_tests = nrow(tests),
+      nominal_p_lt_0.05 = sum(tests$p_perm < 0.05),
+      bh_q_lt_0.10 = sum(tests$p_adj_bh < 0.10)
+    )
+  })
+})
+readr::write_csv(sd_fig6a, file.path("review_round2", "source_data", "panels", "Fig6a.csv"))

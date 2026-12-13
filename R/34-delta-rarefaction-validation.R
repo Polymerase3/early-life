@@ -599,6 +599,69 @@ p_main <- base_scatter(d_rand) +
 ggsave(file.path(OUT_DIR, "observed_vs_rarefied_scatter.png"),
        p_main, width = 9, height = 9.7, dpi = 300, bg = "white")
 
+# Extended Data Fig. 3h at final print size (Nature: Arial 5-7 pt, strokes
+# 0.25-1 pt): the primary-arm scatter without the in-plot title (the legend
+# carries it), layer sizes and theme scaled down.
+ED_DIR <- "review_round2/final_artwork/extended_data/panels"
+dir.create(ED_DIR, recursive = TRUE, showWarnings = FALSE)
+showtext::showtext_auto(FALSE)
+
+p_ed3h <- base_scatter(d_rand)
+for (l in p_ed3h$layers) {
+  g <- class(l$geom)[1]
+  if (g %in% c("GeomAbline", "GeomHline", "GeomVline")) l$aes_params$linewidth <- 0.25
+  if (g == "GeomPoint") { l$aes_params$size <- 1.2; l$aes_params$stroke <- 0.25 }
+  if (g == "GeomErrorbar") l$aes_params$linewidth <- 0.25
+}
+
+# The equal-scale panel is only ~48 mm square and every labelled point sits on
+# the diagonal, where repel leaves the labels on top of the data. The same six
+# labels go into the two empty triangles instead: the three highest points in a
+# right-aligned column top-left, the rest left-aligned bottom-right, each tied
+# to its point by a grey leader line. Slots are in data units of this panel.
+is_lab <- vapply(p_ed3h$layers, function(l) inherits(l$geom, "GeomTextRepel"), logical(1))
+lab_ed <- p_ed3h$layers[[which(is_lab)]]$data %>%
+  arrange(desc(median_T)) %>%
+  mutate(
+    label = sub(" (", "\n(", sub(" ", "\n", label, fixed = TRUE), fixed = TRUE),
+    left  = row_number() <= 3,
+    tx    = ifelse(left, -3, 1.5),
+    ty    = ifelse(left, 23 - 8.5 * (row_number() - 1), -3 - 9 * (row_number() - 4)),
+    sx    = tx + ifelse(left, 0.6, -0.6)
+  )
+p_ed3h$layers <- p_ed3h$layers[!is_lab]
+p_ed3h <- p_ed3h +
+  geom_segment(data = lab_ed, aes(x = sx, y = ty, xend = T_ref, yend = median_T),
+               inherit.aes = FALSE, colour = "grey60", linewidth = 0.2)
+p_ed3h$layers <- c(p_ed3h$layers[length(p_ed3h$layers)], p_ed3h$layers[-length(p_ed3h$layers)])
+for (side in c(TRUE, FALSE)) {
+  p_ed3h <- p_ed3h +
+    geom_text(data = lab_ed[lab_ed$left == side, ], aes(x = tx, y = ty, label = label),
+              inherit.aes = FALSE, hjust = if (side) 1 else 0, size = 5 / .pt,
+              lineheight = 0.9, colour = "grey25", family = "Arial")
+}
+p_ed3h$coordinates$clip <- "off"
+p_ed3h <- p_ed3h +
+  labs(y = "After anchor-calibrated rarefaction\n(median of draws)") +
+  phiper::theme_phip(base_size = 6, base_family = "Arial") +
+  theme(
+    axis.text        = element_text(size = 6, colour = "black"),
+    axis.title       = element_text(size = 7, face = "bold"),
+    legend.text      = element_text(size = 6),
+    # beside the square, where the 89 mm slot has room to spare: a top legend
+    # would cost the square height, an inside one the room the labels need
+    legend.position  = "right",
+    legend.direction = "vertical",
+    legend.margin    = margin(0, 0, 0, 0),
+    panel.grid.minor = element_blank(),
+    axis.line        = element_line(colour = "black", linewidth = 0.25),
+    axis.ticks       = element_line(colour = "black", linewidth = 0.25),
+    plot.margin      = margin(1.5, 1.5, 1.5, 1.5, "mm")
+  )
+
+ggsave(file.path(ED_DIR, "ED3h.svg"), p_ed3h,
+       width = 89, height = 71.5, units = "mm", bg = "white", device = svglite::svglite)
+
 ## both schemes
 p_scheme <- base_scatter(pts, label_n = 5) +
   facet_wrap(~ scheme, ncol = 2,

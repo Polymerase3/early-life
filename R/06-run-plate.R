@@ -463,6 +463,63 @@ ggsave(
   bg = "white"
 )
 
+# Extended Data Fig. 3c-e at final print size (Nature: Arial 5-7 pt, strokes
+# 0.25-1 pt). The three richness plots above, with layer sizes and theme scaled
+# down; data, tests and brackets unchanged.
+ED_DIR <- "review_round2/final_artwork/extended_data/panels"
+dir.create(ED_DIR, recursive = TRUE, showWarnings = FALSE)
+showtext::showtext_auto(FALSE) # phip_use_montserrat() turned it on; it outlines SVG text
+
+ed_restyle <- function(p, point_k = 0.2, bracket_k = 2.2) {
+  ylim <- p$coordinates$limits$y
+  for (l in p$layers) {
+    g <- class(l$geom)[1]
+    if (g == "GeomPoint") {
+      l$aes_params$size   <- (l$aes_params$size %||% 1.5) * point_k
+      l$aes_params$stroke <- if (is.null(l$aes_params$stroke)) 0 else 0.25
+    }
+    if (g == "GeomBoxplot") {
+      l$aes_params$linewidth <- 0.22
+      if (!is.null(l$geom_params$outlier.size)) l$geom_params$outlier.size <- 0.3
+    }
+    if (g == "GeomViolin") l$aes_params$linewidth <- 0.3
+    if (g == "GeomBracket") { # ggpubr keeps both sizes in aes_params
+      l$aes_params$label.size <- 6 / .pt
+      l$aes_params$size       <- 0.25
+      # stacks were spaced for the 18-size labels; at 6 pt a label would sit on
+      # the next bracket, so each stack is spread from its lowest bracket up
+      key <- intersect(c("big_group", "timepoint_label", "run_id"), names(l$data))
+      l$data <- l$data %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(key))) %>%
+        dplyr::mutate(y.position = min(.data$y.position) +
+                        (.data$y.position - min(.data$y.position)) * bracket_k) %>%
+        dplyr::ungroup()
+      if (!is.null(ylim)) ylim[2] <- max(ylim[2], max(l$data$y.position) * 1.05)
+    }
+  }
+  if (!is.null(ylim)) p$coordinates$limits$y <- ylim
+  p + phiper::theme_phip(base_size = 6, base_family = "Arial") +
+    theme(
+      axis.text        = element_text(size = 6, colour = "black"),
+      axis.title       = element_text(size = 7, face = "bold"),
+      legend.text      = element_text(size = 6),
+      legend.title     = element_text(size = 6, face = "italic"),
+      legend.key.size  = grid::unit(2.5, "mm"),
+      legend.margin    = margin(0, 0, 0, 0),
+      strip.text       = element_text(size = 6, face = "bold", margin = margin(t = 2, b = 2)),
+      strip.background = element_rect(fill = "#f0f0f0", colour = "black", linewidth = 0.25),
+      axis.line        = element_line(colour = "black", linewidth = 0.25),
+      axis.ticks       = element_line(colour = "black", linewidth = 0.25),
+      plot.margin      = margin(1.5, 1.5, 1.5, 1.5, "mm")
+    )
+}
+
+for (ed in list(list("ED3c", run_richness_plot), list("ED3d", run_plate_richness_plot),
+                list("ED3e", richness_plot))) {
+  ggsave(file.path(ED_DIR, paste0(ed[[1]], ".svg")), ed_restyle(ed[[2]]),
+         width = 89, height = 44, units = "mm", bg = "white", device = svglite::svglite)
+}
+
 # -----------------------------------------------------------------------------
 # 3d) richness summary table (median)
 # -----------------------------------------------------------------------------
@@ -496,6 +553,24 @@ knitr::kable(
   richness_wide,
   caption = "Richness median by run/plate and group*timepoint"
 )
+
+# ---- Source Data (Nature Medicine): ED Fig 3a-e -----------------------------
+# per-sample values carry run / plate / group / timepoint only (no identifiers)
+sd_dir <- "review_round2/source_data/panels"
+dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+sd_tests <- function(st, extra = character()) {
+  as.data.frame(st)[, c(extra, "group1", "group2", "n1", "n2", "p", "p.adj", "p.adj.signif")]
+}
+write.csv(cases_wide, file.path(sd_dir, "ED3a.csv"), row.names = FALSE)
+write.csv(richness_wide, file.path(sd_dir, "ED3b.csv"), row.names = FALSE)
+sd_ps <- alpha_tbl_filt %>%
+  dplyr::transmute(run = .data$run_id, plate = .data$plate_id, group = .data$big_group,
+                   timepoint = as.character(.data$timepoint_label), n_bound_peptides = .data$richness) %>%
+  dplyr::arrange(.data$run, .data$plate, .data$group, .data$timepoint, .data$n_bound_peptides)
+write.csv(sd_ps, file.path(sd_dir, "ED3c-e_samples.csv"), row.names = FALSE)
+write.csv(sd_tests(run_richness_stats), file.path(sd_dir, "ED3c_stats.csv"), row.names = FALSE)
+write.csv(sd_tests(run_plate_richness_stats, "run_id"), file.path(sd_dir, "ED3d_stats.csv"), row.names = FALSE)
+write.csv(sd_tests(richness_stats, c("big_group", "timepoint_label")), file.path(sd_dir, "ED3e_stats.csv"), row.names = FALSE)
 
 # =============================================================================
 # 4) POP run comparisons (static scatterplots)

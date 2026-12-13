@@ -256,6 +256,10 @@ ggplot2::ggsave(
   bg = "white"
 )
 
+# Source Data Fig. 4e: the plotted bubble table (one row per species x timepoint)
+dir.create(file.path("review_round2", "source_data", "panels"), recursive = TRUE, showWarnings = FALSE)
+readr::write_csv(bubble_df, file.path("review_round2", "source_data", "panels", "Fig4e.csv"), na = "")
+
 cat("Input:", in_path, "\n")
 cat("Output long table:", out_long, "\n")
 cat("Output plot:", out_plot, "\n")

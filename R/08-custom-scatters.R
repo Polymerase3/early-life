@@ -125,6 +125,53 @@ add_categories <- function(df) {
     )
 }
 # ------------------------------------------------------------------
+# Source Data (Nature Medicine): one CSV per figure scatter panel with the
+# unjittered percentages behind every point (the static plots add +/-0.5
+# jitter) and the highlight group(s) each peptide is coloured by.
+# ------------------------------------------------------------------
+sd_dir <- file.path("review_round2", "source_data", "panels")
+dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+sd_key_labels <- c(
+  EnterovirusA = "Enterovirus A", HHV4 = "EBV", `HHV-3` = "VZV",
+  RhinovirusA = "Rhinovirus A", RhinovirusB = "Rhinovirus B",
+  `TRUE` = "Flagellins", milk = "Milk", wheat = "Wheat"
+)
+sd_panels <- c(
+  mom_milk_T4_vs_mom_milk_T7                         = "Fig3d",
+  mom_serum_T2_vs_mom_milk_T4                        = "Fig3e",
+  kid_serum_T6_vs_mom_milk_T6                        = "Fig3f",
+  kid_serum_T6_feeding_BF_vs_kid_serum_T6_feeding_MF = "Fig6c",
+  kid_serum_T8_feeding_BF_vs_kid_serum_T8_feeding_MF = "Fig6d",
+  kid_serum_T6_delmode_VG_vs_kid_serum_T6_delmode_CS = "Fig6g",
+  kid_serum_T8_delmode_VG_vs_kid_serum_T8_delmode_CS = "Fig6h"
+)
+sd_write_scatter <- function(pep_raw, hl_df, swap, panel) {
+  hl <- hl_df %>%
+    dplyr::distinct(feature, cat_label) %>%
+    dplyr::mutate(
+      cat_label = as.character(cat_label),
+      cat_label = dplyr::coalesce(unname(sd_key_labels[cat_label]), cat_label)
+    ) %>%
+    dplyr::group_by(feature) %>%
+    dplyr::summarise(highlight_group = paste(cat_label, collapse = "; "), .groups = "drop")
+  pep_raw %>%
+    dplyr::filter(!is.na(percent1) & !is.na(percent2)) %>%
+    dplyr::transmute(
+      peptide_id   = feature,
+      x_group      = if (swap) group2 else group1,
+      x_n_positive = if (swap) n2 else n1,
+      x_n_total    = if (swap) N2 else N1,
+      x_percent    = if (swap) percent2 else percent1,
+      y_group      = if (swap) group1 else group2,
+      y_n_positive = if (swap) n1 else n2,
+      y_n_total    = if (swap) N1 else N2,
+      y_percent    = if (swap) percent1 else percent2
+    ) %>%
+    dplyr::left_join(hl, by = c("peptide_id" = "feature")) %>%
+    readr::write_csv(file.path(sd_dir, paste0(panel, ".csv")), na = "")
+}
+
+# ------------------------------------------------------------------
 # Load data
 # ------------------------------------------------------------------
 pep <- readr::read_csv(single_pep_path, show_col_types = FALSE)
@@ -160,6 +207,14 @@ p <- ggplot(pep_small, aes(x = percent1, y = percent2)) +
   theme(legend.position = c(0.02, 0.98), legend.justification = c(0, 1))
 
 ggsave(static_path, p, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+
+# Source Data Fig. 1h: the figure highlights one peptide only, the Bordetella
+# pertussis filamentous hemagglutinin peptide (12/52 at P12, 36/52 at birth).
+sd_write_scatter(
+  pep, tibble::tibble(feature = "agilent_243736",
+                      cat_label = "Bordetella pertussis filamentous hemagglutinin"),
+  swap = FALSE, panel = "Fig1h"
+)
 
 # ------------------------------------------------------------------
 # Interactive scatter with hover info
@@ -275,6 +330,7 @@ p2 <- ggplot(pep_small2, aes(x = x_jit, y = y_jit)) +
   )
 p2
 ggsave(static_path2, p2, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+sd_write_scatter(pep2, highlight_p2, swap = FALSE, panel = "Fig2d")  # Source Data
 
 # ------------------------------------------------------------------
 # Interactive scatter with hover info
@@ -380,6 +436,7 @@ p3 <- ggplot(pep_small3, aes(x = x_jit, y = y_jit)) +
   )
 p3
 ggsave(static_path3, p3, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+sd_write_scatter(pep3, highlight_p3, swap = FALSE, panel = "Fig2e")  # Source Data
 
 p_inter3 <- plot_ly() %>%
   add_markers(
@@ -481,6 +538,7 @@ p4 <- ggplot(pep_small4, aes(x = x_jit, y = y_jit)) +
   )
 p4
 ggsave(static_path4, p4, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+sd_write_scatter(pep4, highlight_p4, swap = FALSE, panel = "Fig2f")  # Source Data
 
 p_inter4 <- plot_ly() %>%
   add_markers(
@@ -1050,6 +1108,9 @@ for (cfg in delmode_comparisons) {
     )
 
   ggsave(static_path_delmode, p_delmode, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+  if (cmp_vg_first %in% names(sd_panels)) {  # Source Data
+    sd_write_scatter(pep_delmode, highlight_delmode, swap_axes, sd_panels[[cmp_vg_first]])
+  }
 
   p_inter_delmode <- plot_ly() %>%
     add_markers(
@@ -1277,6 +1338,9 @@ for (cfg in feeding_comparisons) {
     )
 
   ggsave(static_path_feeding, p_feeding, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+  if (cmp_bf_first %in% names(sd_panels)) {  # Source Data
+    sd_write_scatter(pep_feeding, highlight_feeding, swap_axes, sd_panels[[cmp_bf_first]])
+  }
 
   p_inter_feeding <- plot_ly() %>%
     add_markers(
@@ -1430,6 +1494,7 @@ if (!file.exists(single_pep_path_siblings)) {
     )
 
   ggsave(static_path_siblings, p_siblings, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+  sd_write_scatter(pep_siblings, highlight_siblings, swap_axes, "Fig6e")  # Source Data
 
   p_inter_siblings <- plot_ly() %>%
     add_markers(
@@ -1743,6 +1808,7 @@ if (!file.exists(single_pep_path_sex)) {
     )
 
   ggsave(static_path_sex, p_sex, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
+  sd_write_scatter(pep_sex, highlight_sex, swap_axes, "Fig6f")  # Source Data
 
   p_inter_sex <- plot_ly() %>%
     add_markers(
@@ -1904,6 +1970,9 @@ for (cfg in breastmilk_cmp_configs) {
 
   ggsave(static_path_bmc, p_bmc, width = 10, height = 10, dpi = 300, device = "svg", bg = "white")
   ggsave(sub("\\.svg$", ".png", static_path_bmc), p_bmc, width = 10, height = 10, dpi = 300, device = "png", bg = "white")
+  if (cmp %in% names(sd_panels)) {  # Source Data
+    sd_write_scatter(pep_bmc, highlight_bmc, cfg$swap, sd_panels[[cmp]])
+  }
 
   p_inter_bmc <- plot_ly() %>%
     add_markers(

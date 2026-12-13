@@ -193,6 +193,25 @@ ggsave(
 
 cat("Saved PCoA plot to results/pcoa/pcoa_pc1_pc2.svg\n")
 
+# ---- Source Data (Nature Medicine): Fig 2g ----------------------------------
+# per-sample PC1/PC2 (no identifiers), centroids, variance explained
+sd_dir <- "review_round2/source_data/panels"
+dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+sd_lab <- function(g) {
+  tp <- c(T0 = "P12", T1 = "P28", T2 = "B", T4 = "M1", T6 = "M3", T7 = "M6", T8 = "M12")
+  pr <- c(mom_serum = "M_", kid_serum = "I_", mom_milk = "BM_")
+  paste0(pr[sub("_T[0-9]$", "", g)], tp[sub(".*_(T[0-9])$", "\\1", g)])
+}
+sd_pc <- pcoa_df %>%
+  transmute(group_timepoint = sd_lab(group_time), PCoA1 = round(PCoA1, 5), PCoA2 = round(PCoA2, 5)) %>%
+  arrange(group_timepoint, PCoA1)
+write.csv(sd_pc, file.path(sd_dir, "Fig2g_points.csv"), row.names = FALSE)
+write.csv(pcoa_centroids %>% transmute(group_timepoint = sd_lab(group_time),
+                                       PCoA1 = round(PCoA1, 5), PCoA2 = round(PCoA2, 5)),
+          file.path(sd_dir, "Fig2g_centroids.csv"), row.names = FALSE)
+write.csv(as.data.frame(pcoa_res$var_explained),
+          file.path(sd_dir, "Fig2g_variance_explained.csv"), row.names = FALSE)
+
 # ------------------------------------------------------------------
 # Compute NMDS on the same distance matrix and plot NMDS1 vs NMDS2
 # ------------------------------------------------------------------

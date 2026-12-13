@@ -343,6 +343,75 @@ ggsave(file.path(OUT_DIR, "kulczynski_species_signed.png"), p,
   device = ragg::agg_png
 )
 
+# Extended Data Fig. 9 at final print size (Nature: Arial 5-7 pt, strokes
+# 0.25-1 pt, max 183 mm wide). Same data, labels and tests as p above.
+ED_DIR <- "review_round2/final_artwork/extended_data/panels"
+dir.create(ED_DIR, recursive = TRUE, showWarnings = FALSE)
+
+# category wording as it stands in the manuscript's Extended Data Fig. 9
+ed_labels <- set_sizes %>%
+  mutate(label = sprintf(
+    c(all      = "All peptides\nno subsetting\n%s peptides",
+      positive = "Decay of maternal\nrepertoire\n%s peptides",
+      negative = "Maturation of\ninfant's repertoire\n%s peptides")[as.character(category)],
+    format(n_peptides, big.mark = ",")
+  ))
+ed_subtitle <- paste(
+  "Species-level DELTA annotations for kid_serum_T2 vs kid_serum_T8,",
+  "split on sign(T_obs_stand);\npositive = maternal comp. n = 65 paired subjects,",
+  "paired Wilcoxon signed-rank, BH-adjusted."
+)
+
+p_ed <- ggplot(d_plot, aes(x = category, y = similarity)) +
+  geom_violin(colour = "black", fill = NA, linewidth = 0.3) +
+  geom_boxplot(aes(fill = category),
+    width = 0.46, outlier.shape = NA, linewidth = 0.22,
+    alpha = 0.85, colour = "black"
+  ) +
+  geom_point(
+    position = position_jitter(width = 0.22, height = 0, seed = 1),
+    size = 1.1, alpha = 0.55, colour = "black", stroke = 0
+  ) +
+  scale_fill_manual(values = pal, guide = "none") +
+  scale_x_discrete(labels = setNames(ed_labels$label, ed_labels$category)) +
+  scale_y_continuous(breaks = seq(0, 0.45, 0.05), expand = expansion(mult = c(0.01, 0.03))) +
+  coord_cartesian(ylim = c(0, 0.47)) +
+  labs(x = NULL, y = "Kulczynski similarity", title = p$labels$title, subtitle = ed_subtitle) +
+  theme_phip(base_size = 6, base_family = "Arial") +
+  theme(
+    axis.text          = element_text(size = 6, colour = "black", lineheight = 0.95),
+    axis.title         = element_text(size = 7, face = "bold"),
+    plot.title         = element_text(size = 7, face = "bold", hjust = 0.5, margin = margin(b = 3)),
+    plot.subtitle      = element_text(size = 5.5, hjust = 0.5, lineheight = 1, margin = margin(b = 4)),
+    axis.line          = element_line(colour = "black", linewidth = 0.25),
+    axis.ticks         = element_line(colour = "black", linewidth = 0.25),
+    plot.margin        = margin(2, 2, 2, 2, "mm")
+  ) +
+  geom_signif(
+    comparisons = comps,
+    annotations = p_stars(test_tbl$p_adj),
+    y_position  = c(0.375, 0.435, 0.405),
+    tip_length  = 0.01,
+    textsize    = 6 / .pt,
+    size        = 0.15
+  )
+
+ggsave(file.path(ED_DIR, "ED9.svg"), p_ed,
+  height = 100, width = 120, units = "mm", bg = "white",
+  device = svglite::svglite
+)
+
+# ---- Source Data (Nature Medicine): ED Fig 9 --------------------------------
+# paired design: one row per infant (panel-local index, rows in random order),
+# the three peptide sets as columns; paired Wilcoxon + BH as in the figure
+sd_dir <- "review_round2/source_data/panels"
+dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+set.seed(44)
+sd_w <- wide[sample(nrow(wide)), setdiff(names(wide), "subject_id")]
+write.csv(data.frame(infant = seq_len(nrow(sd_w)), round(as.data.frame(sd_w), 4)),
+          file.path(sd_dir, "ED9.csv"), row.names = FALSE)
+write.csv(as.data.frame(test_tbl), file.path(sd_dir, "ED9_stats.csv"), row.names = FALSE)
+
 ################################################################################
 ### 6. TABLES ##################################################################
 ################################################################################

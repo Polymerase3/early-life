@@ -266,6 +266,21 @@ ggsave("results/other_plots/panel1d_richness_final.svg",
        width = 28, units = "cm", dpi = 300, bg = "white"
 )
 
+# ---- Source Data (Nature Medicine): Fig 1e ----------------------------------
+# GAM fit + bootstrap band (layer 3 of p1 carries .x/.y/lwr/upr) and the
+# per-sample points; no identifiers, months rounded to 0.1
+sd_dir <- "review_round2/source_data/panels"
+dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
+sd_gam <- p1$layers[[3]]$data
+write.csv(data.frame(group = sd_gam$big_group, months_since_birth = round(sd_gam$.x, 3),
+                     gam_fit = round(sd_gam$.y, 2), ci95_lower = round(sd_gam$lwr, 2),
+                     ci95_upper = round(sd_gam$upr, 2)),
+          file.path(sd_dir, "Fig1e_gam.csv"), row.names = FALSE)
+sd_pts <- pts[order(pts$big_group, pts$months_since_birth, pts$richness), ]
+write.csv(data.frame(group = sd_pts$big_group, months_since_birth = round(sd_pts$months_since_birth, 1),
+                     n_bound_peptides = sd_pts$richness),
+          file.path(sd_dir, "Fig1e_points.csv"), row.names = FALSE)
+
 ################################################################################
 ################## SAME PANEL, EXACT BREAST MILK COLLECTION DATES ##############
 ################################################################################
