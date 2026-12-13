@@ -131,28 +131,26 @@ ages$timepoint_factor <- dplyr::recode_factor(ages$timepoint,
 )
 
 ## NOTE: after i performed the standardization, there were some observations
-## missing for the following subjects:
-# subject_id timepoint big_group
-# <chr>          <dbl> <chr>
-# 1 xxxxxx            38 kid_serum
-# 2 xxxxxx            86 kid_serum
-# 3 xxxxxx            38 mom_serum
-# 4 xxxxxx            38 mom_serum
+## missing for four subjects (two kid_serum, two mom_serum). Participant IDs
+## are kept out of the code, in data/participant_ids.csv (not distributed).
 #
 # The first two are obvious missing data in the ages data.frame, they have NA's
-# in the place of exact age; for the subject xxxxxx there was no exact_age at
-# birth, but we can approximate it with 0; for the subject xxxxxx exact age at
+# in the place of exact age; for the first infant there was no exact_age at
+# birth, but we can approximate it with 0; for the second infant exact age at
 # 12 months was missing, so i approximated it with adding ~ 9 months to the M3
 # value: 122.3229167 + 9 * 30
 # For the other two mums, the exact_ages at birth were also missing, i resolved
 # it manually using the last given value.
 
-ages$exact_age[ages$next_id == "xxxxxx" & ages$timepoint == "B"] <- 0
-ages$exact_age[ages$next_id == "xxxxxx" &
+participant_ids <- read.csv("data/participant_ids.csv", colClasses = "character")
+age_fix <- participant_ids$id[participant_ids$use == "age_fix"]
+
+ages$exact_age[ages$next_id == age_fix[1] & ages$timepoint == "B"] <- 0
+ages$exact_age[ages$next_id == age_fix[2] &
   ages$timepoint == "M12"] <- 122.3229167 + 9 * 30
-ages$exact_age[ages$next_id == "xxxxxx" &
+ages$exact_age[ages$next_id == age_fix[3] &
   ages$timepoint == "B"] <- 11148.52 + 22 * 7
-ages$exact_age[ages$next_id == "xxxxxx" &
+ages$exact_age[ages$next_id == age_fix[4] &
   ages$timepoint == "B"] <- 13839.48 + 22 * 7
 
 ## ----- standardizing the ages to days_since_birth on a common scale ----------
@@ -611,10 +609,9 @@ ps_merged_meta_bin <- expand_phip_data(ps_merged_meta,
 # option to try in the heatmaps
 
 # --- SETTINGS: (each element length-2) ---
-pairs_list <- list(
-  c("xxxxxx", "xxxxxx"),
-  c("xxxxxx", "xxxxxx"),
-  c("xxxxxx", "xxxxxx")
+pairs_list <- with(
+  participant_ids[participant_ids$use == "dyade_recode", ],
+  unname(split(id, group))
 )
 subjects <- unlist(pairs_list)
 new_tbl <- "ps_merged_meta_bin_materialized"

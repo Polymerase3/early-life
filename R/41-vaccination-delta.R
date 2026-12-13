@@ -9,7 +9,7 @@
 # DATA AND MAPPING
 #   data/vaccination_LLNEXT_phipseq.txt carries one row per infant.
 #   next_id_infant maps onto subject_id of the parquet by dropping the LLNEXT
-#   prefix ("LLNEXTxxxxxx" -> "xxxxxx"); all 128 infants match.
+#   prefix ("LLNEXTnnnnnn" -> "nnnnnn"); all 128 infants match.
 #   Only the two 6-9 week columns are used:
 #     DKTP_Hib_HepB_6_9_weeks, Pneumokok_6_9_weeks
 #   Infants with a missing status are dropped from the arm (~50 per timepoint).

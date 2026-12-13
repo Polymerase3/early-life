@@ -55,7 +55,9 @@ N_THREADS   <- 4
 # exported table. The ordination is NOT recomputed without it: the coordinates
 # have to stay the published ones, and PCoA on 861 samples would move every
 # point. The check below refuses to run if it stops being a clear outlier.
-OUTLIER_SAMPLES <- "R27P03_49_xxxxxx-M-M1-Melk-6_LLNext_P10_A_T_C2"
+# Its sample ID is kept in data/participant_ids.csv (not distributed).
+participant_ids <- read.csv("data/participant_ids.csv", colClasses = "character")
+OUTLIER_SAMPLES <- participant_ids$id[participant_ids$use == "pcoa_outlier"]
 
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 

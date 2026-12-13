@@ -534,24 +534,12 @@ htmlwidgets::saveWidget(
   selfcontained = FALSE
 )
 
-# identify siblings
-df2 %>%
-  filter(subject_id %in% c("xxxxxx", "xxxxxx"))
-
-df2 %>%
-  filter(subject_id %in% c("xxxxxx", "xxxxxx"))
-
-df2 %>%
-  filter(subject_id %in% c("xxxxxx", "xxxxxx"))
-
-# ids grouped into pairs (each vector = one pair)
-pairs_list <- list(
-  c("xxxxxx", "xxxxxx"), # twins
-  c("xxxxxx", "xxxxxx"), # twins
-  c("xxxxxx", "xxxxxx"), # twins
-  c("xxxxxx", "xxxxxx"), # siblings
-  c("xxxxxx", "xxxxxx"), # siblings
-  c("xxxxxx", "xxxxxx") # siblings
+# ids grouped into pairs (each vector = one pair): 3 twin pairs, then 3 sibling
+# pairs. Participant IDs are kept in data/participant_ids.csv (not distributed)
+participant_ids <- read.csv("data/participant_ids.csv", colClasses = "character")
+pairs_list <- with(
+  participant_ids[participant_ids$use == "tsne_highlight", ],
+  unname(split(id, group))
 )
 
 # expand to a tibble: subject_id -> pair_id

@@ -289,7 +289,7 @@ write.csv(data.frame(group = sd_pts$big_group, months_since_birth = round(sd_pts
 # exact collection date for the serum samples, hence no shared calendar anchor.
 # We now have exact collection datetimes for the milk samples
 # (data/breastmilk_dates_collection.xlsx, sheet "breastmilk_ids": 265 of the 266
-# samples across 105 mothers; the M6 sample of subject xxxxxx carries the text
+# samples across 105 mothers; the M6 sample of one mother carries the text
 # "NA" and stays at its nominal month, see the is.na() guard below).
 #
 # Same trick as for the serum samples: per mother, her EARLIEST dated milk sample

@@ -259,27 +259,6 @@ excluded_subjects <- function(g1, t1, g2, t2) {
 
   # wait for the decision about outliers!
 
-  # specific heatmaps (both orders)
-  # if ((g1 == "mom_serum" && t1 == "M0" && g2 == "mom_milk" && t2 == "M1") ||
-  #     (g2 == "mom_serum" && t2 == "M0" && g1 == "mom_milk" && t1 == "M1")) {
-  #   ex <- c(ex, "xxxxxx")
-  # }
-  #
-  # if ((g1 == "mom_serum" && t1 == "M0" && g2 == "mom_milk" && t2 == "M12") ||
-  #     (g2 == "mom_serum" && t2 == "M0" && g1 == "mom_milk" && t1 == "M12")) {
-  #   ex <- c(ex, "xxxxxx")
-  # }
-  #
-  # # group-level rules (any timepoints, both orders)
-  # if ((g1 == "mom_milk" && g2 == "mom_milk")) {
-  #   ex <- c(ex, "xxxxxx", "xxxxxx")
-  # }
-  #
-  # if ((g1 == "mom_milk" && g2 == "kid_serum") ||
-  #     (g2 == "mom_milk" && g1 == "kid_serum")) {
-  #   ex <- c(ex, "xxxxxx")
-  # }
-
   unique(ex)
 }
 
