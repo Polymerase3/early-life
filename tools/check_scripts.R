@@ -280,6 +280,10 @@ phiper_env <- list(
 # Two places where the filename ranges are not the whole story, both verified
 # against the two NAMESPACEs rather than against the README:
 #
+#   R/37, R/39, R/40 -- the validation has to test the implementation behind the
+#     reported results, so since round 2 it runs on 0.2.6. R/41 still sources R/37
+#     on 0.4.x; the only phiper export R/37 calls is compute_delta(), in both.
+#
 #   R/42, R/43 -- the breast-milk pooling re-run answers a reviewer question
 #     about Figure 3 and so has to reproduce the main pipeline exactly, against a
 #     private phiper 0.2.6 library rather than the 0.4.2 the surrounding review
@@ -292,6 +296,9 @@ phiper_env <- list(
 #     generation.
 phiper_overrides <- c(
   "R/05-richness-figure1.R"          = "0.4.2",
+  "R/37-delta-validation-common.R"   = "0.2.6",
+  "R/39-delta-validation-type1.R"    = "0.2.6",
+  "R/40-delta-validation-power.R"    = "0.2.6",
   "R/42-breast-milk-pooling-check.R" = "0.2.6",
   "R/43-breast-milk-pooling-delta.R" = "0.2.6"
 )

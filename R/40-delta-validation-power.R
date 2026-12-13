@@ -26,7 +26,11 @@
 # present, for sure. So GSEA ranking method will compete against other signals,
 # which will probably make power even smaller!
 #
-# output: review/DELTA_validation/power/
+# DELTA runs on phiper 0.2.6 inside the container that produced the reported
+# results, GSEA keeps its first-round output: it does not touch phiper and the
+# seeds reproduce the same data. See review_round2/DELTA_validation/slurm/DEPLOY.md
+#
+# output: review_round2/DELTA_validation/power/
 ################################################################################
 
 suppressPackageStartupMessages({
@@ -60,7 +64,7 @@ N_UNIVERSE <- 20000L   # ranked-list length seen by GSEA (target + background)
 
 DATA_DIR     <- "data/review_validation"
 TEMPLATE_DIR <- "review/DELTA_validation/effect_templates/processed"
-OUT_DIR      <- "review/DELTA_validation/power"
+OUT_DIR      <- "review_round2/DELTA_validation/power"
 RAW_DIR      <- file.path(OUT_DIR, "raw")
 
 # subjects per group: 15-400 is the template's grid; 5 and 10 are added for the
@@ -291,6 +295,11 @@ if (length(cells_to_run) < nrow(grid)) {
 
 # -- 6. simulation loop -------------------------------------------------------
 if (RUN_SIMULATION) {
+  if ("DELTA" %in% METHODS) {
+    stopifnot("DELTA must run on the phiper version behind the reported results" =
+                as.character(packageVersion("phiper")) == "0.2.6")
+  }
+
   original_plan <- setup_parallel(N_CORES, MAX_GB)
   on.exit(future::plan(original_plan), add = TRUE)
 

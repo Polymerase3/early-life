@@ -28,9 +28,13 @@ suppressPackageStartupMessages({
 # =============================================================================
 # 1) DELTA settings, exactly as run in the paper
 # =============================================================================
-# from R/03-analysis.R:541-562. compute_delta defaults supply the two settings
-# taht were not available earlier: perm_method = "mid_p" and
-# aggregate_stat = "stouffer"
+# from R/03-analysis.R:543-573. The call below passes exactly the arguments R/03
+# passes and nothing else, so everything R/03 left to the defaults is left to the
+# defaults here too. On phiper 0.2.6, the version behind the reported results,
+# that means Stouffer aggregation averaged over prevalence bins (strat_bins) and
+# the add-one permutation p-value. Those are not spelled out because 0.2.6 has no
+# perm_method argument, and R/41 sources this file on 0.4.x, where the same call
+# gives mid-p
 
 STUDY_RANK_COLS <- c(
   "phylum", "class", "order", "family", "genus", "species",
@@ -54,8 +58,6 @@ STUDY_B_PERMUTATIONS <- 150000L
 STUDY_WEIGHT_MODE    <- "equal"
 STUDY_STAT_MODE      <- "srlr"        # "srlr_paired" for the longitudinal arm
 STUDY_WINSOR_Z       <- Inf # no winsorization
-STUDY_PERM_METHOD    <- "mid_p"       # compute_delta default
-STUDY_AGGREGATE_STAT <- "stouffer"    # compute_delta default
 
 # GSEA convention: 1000 phenotype permutations is the GSEA default and what the
 # method's own FDR q-value was calibrated on
@@ -104,8 +106,6 @@ run_delta <- function(x,
     weight_mode       = STUDY_WEIGHT_MODE,
     stat_mode         = stat_mode,
     winsor_z          = STUDY_WINSOR_Z,
-    perm_method       = STUDY_PERM_METHOD,
-    aggregate_stat    = STUDY_AGGREGATE_STAT,
     rank_feature_keep = keep,
     paired_by         = paired_by,
     log               = log,
@@ -178,6 +178,43 @@ build_gene_sets <- function(peptide_library,
   }
 
   list(sets = lapply(sets, sort.int), meta = do.call(rbind, c(meta, list(make.row.names = FALSE))))
+}
+
+#' Attach the peptide-set key R/10 deduplicates on
+#'
+#' The validation has to count hypotheses the way the paper does, and R/10 counts
+#' one test per distinct peptide set. Sets come from build_gene_sets() on the
+#' peptides detected in this analysis, which is the universe compute_delta uses,
+#' and are hashed exactly as delta_stratum_keys() in R/25-utils.R does. A stratum
+#' whose rebuilt size disagrees with n_peptides_used is flagged and left
+#' un-collapsed, as in delta_attach_keys().
+#'
+#' @param res run_delta() output
+#' @param peptide_library character-coerced library
+#' @param detected peptide ids with at least one positive in this analysis
+#' @param spiked optional peptide ids carrying planted signal; adds n_spiked
+delta_attach_set_keys <- function(res, peptide_library, detected, spiked = NULL) {
+  sets <- build_gene_sets(peptide_library, universe = detected)
+  keys <- data.frame(
+    rank               = sets$meta$rank,
+    feature            = sets$meta$feature,
+    n_peptides_rebuilt = lengths(sets$sets, use.names = FALSE),
+    pep_set_hash       = vapply(
+      sets$sets,
+      function(i) digest::digest(sort(unique(detected[i])), algo = "sha1"),
+      character(1), USE.NAMES = FALSE
+    ),
+    stringsAsFactors = FALSE
+  )
+  if (!is.null(spiked)) {
+    keys$n_spiked <- vapply(sets$sets, function(i) sum(detected[i] %in% spiked),
+                            integer(1), USE.NAMES = FALSE)
+  }
+
+  out <- left_join(res, keys, by = c("rank", "feature"))
+  out$key_verified <- !is.na(out$pep_set_hash) &
+    out$n_peptides_rebuilt == out$n_peptides_used
+  out
 }
 
 # =============================================================================

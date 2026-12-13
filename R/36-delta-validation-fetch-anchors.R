@@ -39,7 +39,7 @@ library(phiperio)
 
 set.seed(632961)
 
-NOXDB_VENV   <- "~/Documents/ccr_job/phiper-db/.venv"
+NOXDB_VENV   <- "~/Documents/tools/lab/phiper-db/.venv"
 DATA_DIR     <- "data/review_validation"
 STORAGE_ROOT <- "/lisc/data/work/ccr/mariaDB"
 
