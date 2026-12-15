@@ -140,9 +140,9 @@ id_cols <- c(
   "dyade", "timepoint", "months_since_birth", "age_years", "sex"
 )
 drop_meta <- c(
-  "id_infant", "id_mother", "infant_sex",
+  "id_infant", "id_mother",
   "feedmode_birth", "feeding_mode_birth", "feedmode_m3",
-  "feedmode_m3_txt", "feedmode_m3_bin",
+  "feedmode_m3_txt",
   "gestage_birth_week_string", "delivery_mode_birthcard"
 )
 ffq_raw   <- grep("^ffq_(simple|complex)_M", attach_vars, value = TRUE)
