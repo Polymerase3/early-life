@@ -34,8 +34,8 @@ RUN mkdir -p /usr/local/share/fonts/truetype/montserrat \
 # This image installs phiper 0.2.6 only, which covers the main pipeline
 # (R/01-32). The review and DELTA validation scripts (R/33 onwards) were written
 # against phiper 0.4.2 and will not run here; 0.4.2 removed exports that R/01-32
-# depend on, so the two cannot share one library. See README.md ("Install phiper
-# -- two versions, by design") for running those scripts.
+# depend on, so the two cannot share one library. See README.md
+# ("Installation") for running those scripts.
 COPY phiper_0.2.6.tar.gz /tmp/phiper_0.2.6.tar.gz
 
 # The package list is what the main pipeline actually loads. tools/check_scripts.R
@@ -43,7 +43,7 @@ COPY phiper_0.2.6.tar.gz /tmp/phiper_0.2.6.tar.gz
 # matching entry here fails CI rather than the image.
 RUN R -q -e "install.packages(c('arrow','Cairo','chk','data.table','DBI','dbplyr','digest','dplyr','duckdb','emmeans','forcats','future','future.apply','ggalluvial','ggbreak','ggnewscale','ggplot2','ggpubr','ggrepel','ggsignif','htmlwidgets','knitr','lme4','locfdr','magrittr','openxlsx','pak','patchwork','plotly','png','purrr','furrr','randomcoloR','RColorBrewer','rlang','readr','readxl','remotes','reshape2','rstatix','Rtsne','RcppParallel','scales','scico','showtext','stringr','svglite','sysfonts','tibble','tidyr','tidyselect','vegan','viridisLite','withr','writexl'), repos='https://cloud.r-project.org')" \
   && R -q -e "install.packages('/tmp/phiper_0.2.6.tar.gz', repos=NULL, type='source')" \
-  && R -q -e "remotes::install_github('Polymerase3/phiperio')"
+  && R -q -e "remotes::install_github('Polymerase3/phiperio', ref = 'cd3f886b5dfed8be36e32ed628cb48c40a7993d0')"
 
 WORKDIR /work
 ENTRYPOINT ["Rscript"]

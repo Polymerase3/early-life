@@ -72,3 +72,6 @@ review_round2/
 # scheme - never commit or deploy
 private/
 tools/anonymize_shiny_data.R
+
+# Separate library from the README's phiper 0.4.2 install
+lib-phiper-0.4.2/

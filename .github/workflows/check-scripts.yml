@@ -69,7 +69,7 @@ jobs:
                       if (length(p)) install.packages(p);
                       m <- p[!p %in% rownames(installed.packages())];
                       if (length(m)) stop("failed to install: ", paste(m, collapse=", "))'
-          Rscript -e 'install.packages("remotes"); remotes::install_github("Polymerase3/phiperio", upgrade = "never")'
+          Rscript -e 'install.packages("remotes"); remotes::install_github("Polymerase3/phiperio", ref = "cd3f886b5dfed8be36e32ed628cb48c40a7993d0", upgrade = "never")'
 
       # phiper 0.2.6 is what the main pipeline and the demo run against. It is
       # installed so the shared helper scripts and demo/demo.R can be executed;

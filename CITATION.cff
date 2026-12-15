@@ -12,7 +12,7 @@ authors:
     given-names: Mateusz Franciszek
     orcid: "https://orcid.org/0000-0001-6470-4830"
     affiliation: "Center for Cancer Research, Medical University of Vienna, Vienna, Austria"
-version: 1.0.0
+version: 1.0.1
 license: GPL-3.0-or-later
 repository-code: "https://github.com/Polymerase3/early-life"
 keywords:
