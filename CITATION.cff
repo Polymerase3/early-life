@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it as below."
+type: software
+title: "early-life: analysis code for early-life antibody repertoires in Lifelines NEXT"
+abstract: >-
+  Analysis code for the PhIP-Seq study of maternal and infant antibody
+  repertoires (serum and breast milk, pregnancy to 12 months) in the Lifelines
+  NEXT cohort, frozen at publication. The data are not included; see the
+  paper's Data availability statement.
+authors:
+  - family-names: Kolek
+    given-names: Mateusz Franciszek
+    orcid: "https://orcid.org/0000-0001-6470-4830"
+    affiliation: "Center for Cancer Research, Medical University of Vienna, Vienna, Austria"
+version: 1.0.0
+license: GPL-3.0-or-later
+repository-code: "https://github.com/Polymerase3/early-life"
+keywords:
+  - PhIP-Seq
+  - antibody repertoire
+  - early life
+  - breast milk
+  - Lifelines NEXT
+  - R
+references:
+  - type: software
+    title: "phiper: Automated PhIP-seq Analysis and Reporting"
+    version: 0.2.6
+    doi: 10.5281/zenodo.25230040
+    repository-code: "https://github.com/Polymerase3/phiper"
+    authors:
+      - family-names: Kolek
+        given-names: Mateusz Franciszek
+        orcid: "https://orcid.org/0000-0001-6470-4830"
+      - family-names: Alexander
+        given-names: Alon
