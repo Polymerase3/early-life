@@ -8,7 +8,7 @@
 #
 # Output:
 #   results/stability_meta/stability_meta.xlsx          – stats table
-#   results/stability_meta/ED_fig8_stats.csv            – the same, unrounded (R/10 --supp-s13)
+#   results/stability_meta/ED_fig9_stats.csv            – the same, unrounded (R/10 --supp-s13)
 #   results/stability_meta/stability_meta_combined.png  – one panel per variable
 ################################################################################
 
@@ -291,11 +291,11 @@ writexl::write_xlsx(
   path = "results/stability_meta/stability_meta.xlsx"
 )
 
-# unrounded binary tests (Extended Data Fig. 8), read by R/10-fdr.R --supp-s13
+# unrounded binary tests (Extended Data Fig. 9), read by R/10-fdr.R --supp-s13
 write.csv(
   binary_tbl %>% select(variable, contrast, level_a, level_b, n_a, n_b,
                         mean_a, mean_b, diff, ci_low, ci_high, p, p_adj),
-  "results/stability_meta/ED_fig8_stats.csv", row.names = FALSE
+  "results/stability_meta/ED_fig9_stats.csv", row.names = FALSE
 )
 
 ################################################################################

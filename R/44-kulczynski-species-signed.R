@@ -343,12 +343,12 @@ ggsave(file.path(OUT_DIR, "kulczynski_species_signed.png"), p,
   device = ragg::agg_png
 )
 
-# Extended Data Fig. 9 at final print size (Nature: Arial 5-7 pt, strokes
+# Extended Data Fig. 4 at final print size (Nature: Arial 5-7 pt, strokes
 # 0.25-1 pt, max 183 mm wide). Same data, labels and tests as p above.
 ED_DIR <- "review_round2/final_artwork/extended_data/panels"
 dir.create(ED_DIR, recursive = TRUE, showWarnings = FALSE)
 
-# category wording as it stands in the manuscript's Extended Data Fig. 9
+# category wording as it stands in the manuscript's Extended Data Fig. 4
 ed_labels <- set_sizes %>%
   mutate(label = sprintf(
     c(all      = "All peptides\nno subsetting\n%s peptides",
@@ -396,12 +396,12 @@ p_ed <- ggplot(d_plot, aes(x = category, y = similarity)) +
     size        = 0.15
   )
 
-ggsave(file.path(ED_DIR, "ED9.svg"), p_ed,
+ggsave(file.path(ED_DIR, "ED4.svg"), p_ed,
   height = 100, width = 120, units = "mm", bg = "white",
   device = svglite::svglite
 )
 
-# ---- Source Data (Nature Medicine): ED Fig 9 --------------------------------
+# ---- Source Data (Nature Medicine): ED Fig 4 --------------------------------
 # paired design: one row per infant (panel-local index, rows in random order),
 # the three peptide sets as columns; paired Wilcoxon + BH as in the figure
 sd_dir <- "review_round2/source_data/panels"
@@ -409,8 +409,8 @@ dir.create(sd_dir, recursive = TRUE, showWarnings = FALSE)
 set.seed(44)
 sd_w <- wide[sample(nrow(wide)), setdiff(names(wide), "subject_id")]
 write.csv(data.frame(infant = seq_len(nrow(sd_w)), round(as.data.frame(sd_w), 4)),
-          file.path(sd_dir, "ED9.csv"), row.names = FALSE)
-write.csv(as.data.frame(test_tbl), file.path(sd_dir, "ED9_stats.csv"), row.names = FALSE)
+          file.path(sd_dir, "ED4.csv"), row.names = FALSE)
+write.csv(as.data.frame(test_tbl), file.path(sd_dir, "ED4_stats.csv"), row.names = FALSE)
 
 ################################################################################
 ### 6. TABLES ##################################################################

@@ -59,15 +59,15 @@ below then read `results/`.
 | Extended Data Fig. 1 | `R/02` |
 | Extended Data Fig. 2c, 2e | `R/07-heatmaps.R` |
 | Extended Data Fig. 3a–e / 3f–g / 3h | `R/06` / `R/33` / `R/34` |
-| Extended Data Fig. 5 | `R/07-heatmaps.R` |
-| Extended Data Fig. 8 | `R/30` |
-| Extended Data Fig. 9 | `R/44` |
+| Extended Data Fig. 4 | `R/44` |
+| Extended Data Fig. 6 | `R/07-heatmaps.R` |
+| Extended Data Fig. 9 | `R/30` |
 | Extended Data Table 1, multiplicity table | `Rscript R/10-fdr.R --study-wide` |
 | Supplementary Table S13 | `Rscript R/10-fdr.R --supp-s13` (after `R/30` and `--study-wide`) |
 
-Not produced here: Fig. 1a–b, Fig. 4a–c, Fig. 5 and Extended Data Figs 6–7
+Not produced here: Fig. 1a–b, Fig. 4a–c, Fig. 5 and Extended Data Figs 7–8
 (co-authors' analyses), Extended Data Fig. 2a–b, 2d and 2f, and Extended
-Data Fig. 4 (predecessor project).
+Data Fig. 5 (predecessor project).
 Scripts that write Source Data or final-size Extended Data panels put them in
 `review_round2/`, which is local and not part of this repository.
 

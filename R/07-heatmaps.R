@@ -1564,26 +1564,26 @@ ggsave("results/stab-rich_plots/stability_mom_vs_kid_serum.png", p_mom_kid,
        height = 8, width = 10, units = "cm", dpi = 300, bg = "white"
 )
 
-# Extended Data Fig. 5a-c at final print size (Nature: Arial 5-7 pt, strokes
+# Extended Data Fig. 6a-c at final print size (Nature: Arial 5-7 pt, strokes
 # 0.25-1 pt, page max 183 x 247 mm). Same data and comparisons as above; the
 # plotted pairs are kept so the panels can be restyled without recomputing.
 ED_DIR <- "review_round2/final_artwork/extended_data/panels"
 dir.create(ED_DIR, recursive = TRUE, showWarnings = FALSE)
 saveRDS(list(BM_I = stab_BM_I, BM_M = stab_BM_M, mom_kid = stab_mom_kid),
-        file.path(ED_DIR, "ED5_data.rds"))
+        file.path(ED_DIR, "ED6_data.rds"))
 
 # ord_time() above returns all-NA factors (intersect() of a character and a
 # logical vector), so the boxes fall back to string order (B, M12, M3). The
 # Extended Data panels are put in time order on both sides of "vs" instead.
-ed5_chrono <- function(d) {
+ed6_chrono <- function(d) {
   lv  <- unique(as.character(d$label))
   tok <- t(vapply(strsplit(lv, " vs "), function(s) sub(".*_", "", s), character(2)))
   lv  <- lv[order(match(tok[, 1], time_levels_all), match(tok[, 2], time_levels_all))]
   dplyr::mutate(d, label = factor(as.character(label), levels = lv))
 }
 
-ed5_panel <- function(d, fill, title) {
-  ggplot(ed5_chrono(d), aes(x = label, y = similarity)) +
+ed6_panel <- function(d, fill, title) {
+  ggplot(ed6_chrono(d), aes(x = label, y = similarity)) +
     geom_boxplot(
       fill = fill, color = "black", width = 0.70,
       outlier.shape = NA, linewidth = 0.22, alpha = 0.9
@@ -1607,16 +1607,16 @@ ed5_panel <- function(d, fill, title) {
     )
 }
 
-ed5 <- list(
-  ED5a = ed5_panel(stab_BM_I, col_kid,
+ed6 <- list(
+  ED6a = ed6_panel(stab_BM_I, col_kid,
                    "Breast milk vs kid serum\n(all timepoint pairs; matching by dyad)"),
-  ED5b = ed5_panel(stab_BM_M, col_mom,
+  ED6b = ed6_panel(stab_BM_M, col_mom,
                    "Breast milk vs mom serum\n(all timepoint pairs; matching by subject)"),
-  ED5c = ed5_panel(stab_mom_kid, "#ffb84d",
+  ED6c = ed6_panel(stab_mom_kid, "#ffb84d",
                    "Mom serum vs kid serum\n(all timepoint pairs; matching by dyad)")
 )
-for (nm in names(ed5)) {
-  ggsave(file.path(ED_DIR, paste0(nm, ".svg")), ed5[[nm]],
+for (nm in names(ed6)) {
+  ggsave(file.path(ED_DIR, paste0(nm, ".svg")), ed6[[nm]],
          height = 75, width = 89, units = "mm", bg = "white",
          device = svglite::svglite
   )

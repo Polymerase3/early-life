@@ -480,8 +480,8 @@ if (length(args) >= 1 && identical(args[[1]], "--study-wide")) {
 #   A. every association reported as BH-significant in Fig. 6a and Extended
 #      Data Table 1 (read from --study-wide's reported_associations_fate.csv);
 #   B. every annotation drawn in a DELTA panel: Figs 2d-f, 3d-g, 4e and 6b-h;
-#   C. the 21 bootstrap comparisons of Extended Data Fig. 8 (read from
-#      results/stability_meta/ED_fig8_stats.csv, written by R/30).
+#   C. the 21 bootstrap comparisons of Extended Data Fig. 9 (read from
+#      results/stability_meta/ED_fig9_stats.csv, written by R/30).
 #
 # Nothing is recomputed. Rows are read from DELTA_framework/delta_table_fdr.csv
 # and from the flagellin summary table, so P and q are the published values.
@@ -930,25 +930,25 @@ if (length(args) >= 1 && identical(args[[1]], "--supp-s13")) {
   }
   part_a <- dplyr::bind_rows(part_a) %>% dplyr::select(-"Label in figure")
 
-  # --- Part C: Extended Data Fig. 8 (bootstrap difference in mean stability)
-  ed8 <- readr::read_csv(file.path("results", "stability_meta", "ED_fig8_stats.csv"),
+  # --- Part C: Extended Data Fig. 9 (bootstrap difference in mean stability)
+  ed9 <- readr::read_csv(file.path("results", "stability_meta", "ED_fig9_stats.csv"),
                          show_col_types = FALSE)
-  ed8_panel <- c(siblings = "a", delmode = "b", delplace = "c",
+  ed9_panel <- c(siblings = "a", delmode = "b", delplace = "c",
                  feeding = "d", smoking = "e", sex = "f",
                  preterm = " (preterm birth; in the BH family, not plotted)")
-  ed8_name <- c(siblings = "siblings", delmode = "delivery mode",
+  ed9_name <- c(siblings = "siblings", delmode = "delivery mode",
                 delplace = "delivery place", feeding = "feeding",
                 smoking = "maternal smoking", sex = "infant sex",
                 preterm = "preterm birth")
-  part_c <- ed8 %>%
-    dplyr::mutate(ord = match(.data$variable, names(ed8_panel)) * 10 +
+  part_c <- ed9 %>%
+    dplyr::mutate(ord = match(.data$variable, names(ed9_panel)) * 10 +
                     match(.data$contrast, c("M0 vs M3", "M0 vs M12", "M3 vs M12"))) %>%
     dplyr::arrange(.data$ord) %>%
     dplyr::transmute(
-      Section = "C. Repertoire stability by metadata (Extended Data Fig. 8)",
-      Figure = paste0("Extended Data Fig. 8", ed8_panel[.data$variable]),
+      Section = "C. Repertoire stability by metadata (Extended Data Fig. 9)",
+      Figure = paste0("Extended Data Fig. 9", ed9_panel[.data$variable]),
       `Label in figure` = .data$contrast,
-      Comparison = paste0(ed8_name[.data$variable], ": ", .data$level_a,
+      Comparison = paste0(ed9_name[.data$variable], ": ", .data$level_a,
                           " vs ", .data$level_b, " (stability ",
                           .data$contrast, ")"),
       `Comparison ID` = .data$variable,
@@ -973,7 +973,7 @@ if (length(args) >= 1 && identical(args[[1]], "--supp-s13")) {
       "Higher in", "P", "q", "Significance", "Mean difference", "95% CI"
     ),
     Meaning = c(
-      "A: every association reported as BH-significant (Fig. 6a, Extended Data Table 1). B: every annotation drawn in a DELTA panel. C: Extended Data Fig. 8 stability comparisons (bootstrap).",
+      "A: every association reported as BH-significant (Fig. 6a, Extended Data Table 1). B: every annotation drawn in a DELTA panel. C: Extended Data Fig. 9 stability comparisons (bootstrap).",
       "Figure panel in which the annotation is shown.",
       "Name used in the figure (key, axis label or point label).",
       "Groups compared. B dyad serum: infant serum at birth, maternal serum at birth where the infant sample was missing. Fig. 4e: anti-flagellin IgG in infant serum at M12, carriers vs non-carriers of the species at the stated microbiome time point.",
